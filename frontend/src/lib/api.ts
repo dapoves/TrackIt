@@ -308,6 +308,7 @@ export interface Trading212SyncResponse {
   skipped_count?: number;
   pending_report_id?: string;
   report_status?: string;
+  retry_after_sec?: number;
   message?: string;
   warnings?: string[];
   last_synced_at?: string;

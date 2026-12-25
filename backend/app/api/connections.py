@@ -17,6 +17,7 @@ from app.models.transaction import Transaction
 from app.parsers.base import BrokerType
 from app.services.trading212_sync import (
     Trading212Env,
+    Trading212RateLimitError,
     pack_trading212_credentials,
     sync_trading212_connection,
     verify_trading212_credentials,
@@ -437,6 +438,19 @@ async def sync_trading212(
 
     try:
         return await sync_trading212_connection(db, conn, user.id)
+    except Trading212RateLimitError as exc:
+        # Keep pending_sync_ref and avoid turning the row into a red failure on a cooldown.
+        conn.last_status = "processing" if conn.pending_sync_ref else conn.last_status
+        conn.last_error = None
+        await db.commit()
+        return {
+            "status": "processing",
+            "broker": broker,
+            "pending_report_id": conn.pending_sync_ref,
+            "report_status": "RateLimited",
+            "retry_after_sec": exc.retry_after_sec,
+            "message": str(exc),
+        }
     except ValueError as exc:
         conn.last_status = "failed"
         conn.last_error = str(exc)

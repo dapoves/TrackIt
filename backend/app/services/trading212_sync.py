@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import json
 import uuid
@@ -31,7 +30,36 @@ BASE_URLS: dict[str, str] = {
 MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
 MAX_EXPORT_DAYS = 364
 OVERLAP_DAYS = 3
-POLL_DELAYS_SEC = (2.0, 3.0, 4.0, 5.0, 6.0)
+DEFAULT_RETRY_AFTER_SEC = 35
+
+
+class Trading212RateLimitError(ValueError):
+    """Raised when Trading 212 returns HTTP 429, carrying exact wait seconds."""
+
+    def __init__(self, message: str, retry_after_sec: int = DEFAULT_RETRY_AFTER_SEC) -> None:
+        super().__init__(message)
+        self.retry_after_sec = retry_after_sec
+
+
+def _parse_retry_after_sec(resp: httpx.Response, fallback: int = DEFAULT_RETRY_AFTER_SEC) -> int:
+    raw_reset = resp.headers.get("x-ratelimit-reset")
+    if raw_reset:
+        try:
+            reset_ts = float(raw_reset)
+            wait = int(reset_ts - datetime.now(UTC).timestamp()) + 1
+            if 1 <= wait <= 300:
+                return wait
+        except ValueError:
+            pass
+    raw_retry = resp.headers.get("retry-after")
+    if raw_retry:
+        try:
+            wait = int(float(raw_retry))
+            if 1 <= wait <= 300:
+                return wait
+        except ValueError:
+            pass
+    return fallback
 
 
 def build_basic_auth_header(api_key: str, api_secret: str) -> str:
@@ -76,9 +104,10 @@ def _handle_api_error(resp: httpx.Response, context: str) -> None:
             "(activa Account data, History y Portfolio en Ajustes → API)."
         )
     if resp.status_code == 429:
-        raise ValueError(
-            "Límite temporal de peticiones alcanzado en Trading 212. "
-            "Espera unos segundos y vuelve a intentarlo."
+        wait_sec = _parse_retry_after_sec(resp)
+        raise Trading212RateLimitError(
+            f"Trading 212 pide esperar {wait_sec} s antes de volver a consultar el extracto.",
+            retry_after_sec=wait_sec,
         )
     if resp.status_code >= 400:
         raise ValueError(f"Error de Trading 212 al {context} (HTTP {resp.status_code}).")
@@ -176,31 +205,56 @@ async def sync_trading212_connection(
     extra_warnings: list[str] = []
 
     async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
-        # 1. Verify credentials and grab live account summary
+        # 1. Verify credentials and grab live account summary (lightweight endpoint)
         summary_resp = await client.get(
             f"{base_url}/api/v0/equity/account/summary", headers=headers
         )
         _handle_api_error(summary_resp, "consultar el resumen de cuenta")
         account_summary = summary_resp.json()
 
-        # 2. Resume a pending export if one was already queued, otherwise trigger a new one
+        # 2. If an export is already queued, check GET /history/exports EXACTLY ONCE
+        #    (Trading 212 enforces ~1 req / 30–60s on this endpoint).
+        download_link: str | None = None
+        last_report_status = "Queued"
         report_id: int | None = None
+
         if conn.pending_sync_ref and conn.pending_sync_ref.isdigit():
+            pending_id = int(conn.pending_sync_ref)
             list_resp = await client.get(
                 f"{base_url}/api/v0/equity/history/exports", headers=headers
             )
-            _handle_api_error(list_resp, "consultar exportaciones pendientes")
-            existing = _find_report(list_resp.json(), int(conn.pending_sync_ref))
+            _handle_api_error(list_resp, "consultar el estado del extracto")
+            existing = _find_report(list_resp.json(), pending_id)
             if existing:
-                st = str(existing.get("status") or "")
-                if st in ("Queued", "Processing", "Running", "Finished"):
-                    report_id = int(conn.pending_sync_ref)
+                last_report_status = str(existing.get("status") or "")
+                if last_report_status == "Finished" and existing.get("downloadLink"):
+                    download_link = str(existing["downloadLink"])
+                    report_id = pending_id
+                elif last_report_status in ("Queued", "Processing", "Running"):
+                    retry_sec = _parse_retry_after_sec(list_resp, fallback=35)
+                    conn.last_status = "processing"
+                    conn.last_error = None
+                    await db.commit()
+                    return {
+                        "status": "processing",
+                        "broker": BrokerType.TRADING_212.value,
+                        "pending_report_id": str(pending_id),
+                        "report_status": last_report_status,
+                        "retry_after_sec": retry_sec,
+                        "message": (
+                            f"Trading 212 sigue preparando el extracto ({last_report_status}). "
+                            f"Pulsa «Recoger extracto» en {retry_sec} s."
+                        ),
+                        "account_summary": account_summary,
+                    }
                 else:
                     conn.pending_sync_ref = None
             else:
                 conn.pending_sync_ref = None
 
-        if report_id is None:
+        # 3. No valid pending report -> queue a new CSV export and return immediately
+        #    so we never burn Trading 212's /history/exports rate limit polling in a loop.
+        if download_link is None:
             last_tx_dt = await _latest_t212_tx_time(db, owner_id)
             earliest_allowed = now - timedelta(days=MAX_EXPORT_DAYS)
             if last_tx_dt is not None:
@@ -239,50 +293,23 @@ async def sync_trading212_connection(
             if raw_rid is None:
                 raise ValueError("Trading 212 no devolvió un reportId al solicitar el extracto.")
             report_id = int(raw_rid)
+            retry_sec = _parse_retry_after_sec(create_resp, fallback=35)
             conn.pending_sync_ref = str(report_id)
             conn.last_status = "processing"
             conn.last_error = None
             await db.commit()
-
-        # 3. Poll until the export finishes or time budget elapses
-        download_link: str | None = None
-        last_report_status = "Queued"
-        for delay in POLL_DELAYS_SEC:
-            poll_resp = await client.get(
-                f"{base_url}/api/v0/equity/history/exports", headers=headers
-            )
-            _handle_api_error(poll_resp, "comprobar el estado del extracto")
-            report = _find_report(poll_resp.json(), report_id)
-            if report:
-                last_report_status = str(report.get("status") or "")
-                if last_report_status == "Finished" and report.get("downloadLink"):
-                    download_link = str(report["downloadLink"])
-                    break
-                if last_report_status in ("Failed", "Canceled"):
-                    conn.pending_sync_ref = None
-                    conn.last_status = "failed"
-                    conn.last_error = (
-                        f"La exportación en Trading 212 terminó con estado {last_report_status}."
-                    )
-                    await db.commit()
-                    raise ValueError(conn.last_error)
-            await asyncio.sleep(delay)
-
-    if not download_link:
-        conn.last_status = "processing"
-        conn.last_error = None
-        await db.commit()
-        return {
-            "status": "processing",
-            "broker": BrokerType.TRADING_212.value,
-            "pending_report_id": str(report_id),
-            "report_status": last_report_status,
-            "message": (
-                "Trading 212 sigue preparando el extracto. "
-                "Vuelve a pulsar «Sincronizar» en unos segundos para importarlo."
-            ),
-            "account_summary": account_summary,
-        }
+            return {
+                "status": "processing",
+                "broker": BrokerType.TRADING_212.value,
+                "pending_report_id": str(report_id),
+                "report_status": "Queued",
+                "retry_after_sec": retry_sec,
+                "message": (
+                    f"Extracto solicitado a Trading 212. "
+                    f"Espera {retry_sec} s y pulsa «Recoger extracto»."
+                ),
+                "account_summary": account_summary,
+            }
 
     # 4. Download CSV safely and commit via existing idempotent pipeline
     csv_bytes = await _download_csv_limited(download_link)

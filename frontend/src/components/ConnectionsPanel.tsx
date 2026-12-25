@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -61,11 +61,18 @@ export function ConnectionsPanel({ onOpenImport }: ConnectionsPanelProps) {
   const [expandedGuide, setExpandedGuide] = useState<string | null>(null);
   const [savingBroker, setSavingBroker] = useState<string | null>(null);
   const [t212ModalOpen, setT212ModalOpen] = useState(false);
+  const [t212CooldownSec, setT212CooldownSec] = useState(0);
   const [syncMsg, setSyncMsg] = useState<{
     broker: string;
     tone: "ok" | "info" | "error";
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (t212CooldownSec <= 0) return;
+    const timer = window.setTimeout(() => setT212CooldownSec((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [t212CooldownSec]);
 
   const connectionsQ = useQuery({
     queryKey: ["connections"],
@@ -87,15 +94,19 @@ export function ConnectionsPanel({ onOpenImport }: ConnectionsPanelProps) {
     onSuccess: async (res) => {
       await qc.invalidateQueries();
       if (res.status === "processing") {
+        if (res.retry_after_sec && res.retry_after_sec > 0) {
+          setT212CooldownSec(res.retry_after_sec);
+        }
         setSyncMsg({
           broker: "trading212",
           tone: "info",
           text:
             res.message ??
-            "Trading 212 está preparando el extracto. Pulsa «Sincronizar» en unos segundos.",
+            "Trading 212 está preparando el extracto. Pulsa «Recoger extracto» en unos segundos.",
         });
         return;
       }
+      setT212CooldownSec(0);
       const totalCash =
         (res.account_summary?.cash?.availableToTrade ?? 0) +
         (res.account_summary?.cash?.inPies ?? 0) +
@@ -344,7 +355,7 @@ export function ConnectionsPanel({ onOpenImport }: ConnectionsPanelProps) {
                         </button>
                         <button
                           type="button"
-                          disabled={syncT212Mut.isPending}
+                          disabled={syncT212Mut.isPending || t212CooldownSec > 0}
                           onClick={() => {
                             setSyncMsg(null);
                             syncT212Mut.mutate();
@@ -357,9 +368,11 @@ export function ConnectionsPanel({ onOpenImport }: ConnectionsPanelProps) {
                           <span>
                             {syncT212Mut.isPending
                               ? "Sincronizando..."
-                              : item.has_pending_sync
-                                ? "Recoger extracto"
-                                : "Sincronizar"}
+                              : t212CooldownSec > 0
+                                ? `Recoger en ${t212CooldownSec}s`
+                                : item.has_pending_sync
+                                  ? "Recoger extracto"
+                                  : "Sincronizar"}
                           </span>
                         </button>
                       </>
