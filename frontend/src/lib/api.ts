@@ -45,6 +45,7 @@ export interface HistoryPoint {
   twr_pct: string;
   by_broker: Record<string, string>;
   invested_by_broker: Record<string, string>;
+  deployed_by_broker?: Record<string, string>;
   benchmark_pct?: string;
 }
 

@@ -308,7 +308,7 @@ export function AhorroPage({ baseCurrency, theme }: AhorroPageProps) {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar comercio..."
                 aria-label="Buscar comercio"
-                className="control-pill-elevated w-full pl-10 placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant sm:w-52"
+                className="control-pill-elevated w-full !pl-10 placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant sm:w-52"
               />
             </div>
 

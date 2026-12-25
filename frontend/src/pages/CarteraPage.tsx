@@ -185,7 +185,7 @@ export function CarteraPage({
           {tab === "posiciones" && (
             <div className="sm:text-right">
               <span className="block font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Retorno ({method === "fifo" ? "FIFO" : "Medio"})
+                Abierto ({method === "fifo" ? "FIFO" : "Medio"})
               </span>
               <span className={`font-headline text-title-lg tabular-nums ${deltaTone(headerPnl)}`}>
                 {formatMoney(headerPnl, baseCurrency, true)} ({formatPct(ov?.total_unrealized_pct)})
@@ -242,7 +242,7 @@ export function CarteraPage({
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Buscar nombre, ticker o ISIN..."
                   aria-label="Buscar nombre, ticker o ISIN"
-                  className="control-pill w-full pl-10 placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant sm:w-64"
+                  className="control-pill w-full !pl-10 placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant sm:w-64"
                 />
               </div>
 

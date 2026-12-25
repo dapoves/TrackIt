@@ -801,6 +801,9 @@ async def build_portfolio_history(
             "twr_pct": _q2(twr_pct),
             "by_broker": {brk: _q2(v) for brk, v in total_by_broker.items()},
             "invested_by_broker": {brk: _q2(v) for brk, v in invested_by_broker.items()},
+            "deployed_by_broker": {
+                brk: _q2(deployed_by_broker.get(brk, Decimal("0"))) for brk in all_brokers
+            },
         }
         if benchmark:
             b_px = bench_at(s_date)

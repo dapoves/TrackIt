@@ -157,27 +157,49 @@ export function PortfolioEvolutionChart({
     if (comparingBenchmark || series.length < 2 || !firstPt || !lastPt) {
       return null;
     }
-    if (!isTotalMode && showAll) {
-      const startProfit = Number(firstPt.invested) - Number(firstPt.net_deployed);
-      const endProfit = Number(lastPt.invested) - Number(lastPt.net_deployed);
+
+    if (showAll) {
+      if (!isTotalMode) {
+        const startProfit = Number(firstPt.invested) - Number(firstPt.net_deployed);
+        const endProfit = Number(lastPt.invested) - Number(lastPt.net_deployed);
+        const delta = endProfit - startProfit;
+        const netAdded = Math.max(0, Number(lastPt.net_deployed) - Number(firstPt.net_deployed));
+        const base = Number(firstPt.invested) + netAdded;
+        const pct = base > 0 ? (delta / base) * 100 : null;
+        return { delta, pct };
+      }
+      const startVal = Number(firstPt.total);
+      const endVal = Number(lastPt.total);
+      const delta = endVal - startVal;
+      const pct = startVal > 0 ? (delta / startVal) * 100 : null;
+      return { delta, pct };
+    }
+
+    // Selected broker(s): compute profit vs. net money invested in those account(s)
+    if (firstPt.deployed_by_broker && lastPt.deployed_by_broker) {
+      const sumBroker = (src: Record<string, string> | undefined) =>
+        selectedAccounts.reduce((acc, b) => acc + Number(src?.[b] ?? 0), 0);
+      const startInv = sumBroker(firstPt.invested_by_broker);
+      const endInv = sumBroker(lastPt.invested_by_broker);
+      const startDep = sumBroker(firstPt.deployed_by_broker);
+      const endDep = sumBroker(lastPt.deployed_by_broker);
+      const startProfit = startInv - startDep;
+      const endProfit = endInv - endDep;
       const delta = endProfit - startProfit;
-      const netAdded = Math.max(0, Number(lastPt.net_deployed) - Number(firstPt.net_deployed));
-      const base = Number(firstPt.invested) + netAdded;
+      const netAdded = Math.max(0, endDep - startDep);
+      const base = startInv + netAdded;
       const pct = base > 0 ? (delta / base) * 100 : null;
       return { delta, pct };
     }
-    const startVal = showAll
-      ? Number(firstPt.total)
-      : selectedAccounts.reduce((acc, b) => {
-          const src = isTotalMode ? firstPt.by_broker : firstPt.invested_by_broker;
-          return acc + Number(src?.[b] ?? 0);
-        }, 0);
-    const endVal = showAll
-      ? Number(lastPt.total)
-      : selectedAccounts.reduce((acc, b) => {
-          const src = isTotalMode ? lastPt.by_broker : lastPt.invested_by_broker;
-          return acc + Number(src?.[b] ?? 0);
-        }, 0);
+
+    const startVal = selectedAccounts.reduce((acc, b) => {
+      const src = isTotalMode ? firstPt.by_broker : firstPt.invested_by_broker;
+      return acc + Number(src?.[b] ?? 0);
+    }, 0);
+    const endVal = selectedAccounts.reduce((acc, b) => {
+      const src = isTotalMode ? lastPt.by_broker : lastPt.invested_by_broker;
+      return acc + Number(src?.[b] ?? 0);
+    }, 0);
     const delta = endVal - startVal;
     const pct = startVal > 0 ? (delta / startVal) * 100 : null;
     return { delta, pct };
