@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
+import { ArrowRight, Plus } from "lucide-react";
 import { DotMatrixIcon } from "../components/DotMatrixIcon";
 import { PortfolioEvolutionChart } from "../components/PortfolioEvolutionChart";
 import { api } from "../lib/api";
 import type { ThemeMode } from "../lib/chartTheme";
 import {
   brokerLabel,
-  brokerShort,
   deltaTone,
   formatMoney,
   formatPct,
@@ -16,6 +16,18 @@ interface InicioPageProps {
   defaultBenchmark: string;
   theme: ThemeMode;
   onSelectBroker?: (broker: string) => void;
+  onNavigateSavings?: () => void;
+  onOpenImport?: () => void;
+}
+
+function formatSavingsCardTitle(selectedMonth?: string): string {
+  if (!selectedMonth || selectedMonth === "all") return "Ahorro del mes";
+  const [y, m] = selectedMonth.split("-");
+  if (!y || !m) return "Ahorro del mes";
+  const d = new Date(Number(y), Number(m) - 1, 1);
+  if (Number.isNaN(d.getTime())) return "Ahorro del mes";
+  const monthName = new Intl.DateTimeFormat("es-ES", { month: "long" }).format(d);
+  return `Ahorro · ${monthName.charAt(0).toUpperCase() + monthName.slice(1)}`;
 }
 
 export function InicioPage({
@@ -23,6 +35,8 @@ export function InicioPage({
   defaultBenchmark,
   theme,
   onSelectBroker,
+  onNavigateSavings,
+  onOpenImport,
 }: InicioPageProps) {
   const overviewQ = useQuery({
     queryKey: ["overview", baseCurrency],
@@ -39,7 +53,6 @@ export function InicioPage({
 
   const ov = overviewQ.data;
   const cashByBroker = ov?.cash_by_broker ?? {};
-  const cashSources = ov?.cash_sources ?? {};
 
   // Unified account list combining invested value + cash balance
   const accountCards = (divQ.data?.by_broker ?? []).map((item) => {
@@ -51,165 +64,254 @@ export function InicioPage({
       invested,
       cash,
       total,
-      source: cashSources[item.key] ?? "ledger",
     };
   });
   const totalWealthNum = Number(ov?.total_wealth ?? 0);
+  const investedSharePct =
+    totalWealthNum > 0 ? (Number(ov?.total_market_value ?? 0) / totalWealthNum) * 100 : 0;
+  const cashSharePct =
+    totalWealthNum > 0 ? (Number(ov?.total_cash ?? 0) / totalWealthNum) * 100 : 0;
+
+  const headlineDetail = ov
+    ? `Invertido ${formatMoney(ov.total_market_value, baseCurrency)} · Efectivo ${formatMoney(ov.total_cash, baseCurrency)}`
+    : undefined;
+
+  if (overviewQ.isError) {
+    return (
+      <section className="surface-card flex flex-col items-center justify-center gap-4 p-8 text-center">
+        <p className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+          No se pudieron cargar los datos de inicio.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            void overviewQ.refetch();
+            void divQ.refetch();
+            void savingsQ.refetch();
+          }}
+          className="primary-btn"
+        >
+          Reintentar
+        </button>
+      </section>
+    );
+  }
+
+  if (
+    !overviewQ.isLoading &&
+    !divQ.isLoading &&
+    accountCards.length === 0 &&
+    totalWealthNum === 0
+  ) {
+    return (
+      <section className="surface-card flex flex-col items-center justify-center gap-4 px-6 py-12 text-center">
+        <div className="flex flex-col gap-2">
+          <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+            Bienvenido a TrackIt
+          </h1>
+          <p className="mx-auto max-w-md text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Importa un extracto de tu bróker o banco para ver tu patrimonio, tus inversiones y tu
+            ahorro mensual en un solo lugar.
+          </p>
+        </div>
+        <button type="button" onClick={() => onOpenImport?.()} className="primary-btn mt-2">
+          <Plus className="h-4 w-4" />
+          <span>Importar primer extracto</span>
+        </button>
+      </section>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
-      {/* HERO CHART: Total wealth incl. cash + dashed gray "Sin invertir" line */}
+      {/* HERO CHART: Total wealth incl. cash + dashed gray "Si no hubieras invertido" line */}
       <PortfolioEvolutionChart
         mode="total"
         baseCurrency={baseCurrency}
         theme={theme}
         defaultBenchmark={defaultBenchmark}
         headlineValue={ov?.total_wealth}
+        headlineDetail={headlineDetail}
         dailyChangeBase={ov?.daily_change_base}
         dailyChangePct={ov?.daily_change_pct}
       />
 
-      {/* 4 KPI Nothing Widget Cards */}
-      <section aria-label="Indicadores principales" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* 4 KPI Nothing Widget Cards (non-duplicated metrics) */}
+      <section
+        aria-label="Indicadores principales"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
         <article className="surface-card flex h-full flex-col justify-between gap-4 p-6">
-          <header className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
-              <DotMatrixIcon variant="wealth" />
-              <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Patrimonio Total
-              </h2>
-            </div>
-            <span className="broker-badge">{baseCurrency}</span>
+          <header className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+            <DotMatrixIcon variant="wealth" />
+            <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              En inversiones
+            </h2>
           </header>
-          <div className="flex flex-col gap-1">
-            <p className="font-headline text-headline-lg tabular-nums text-light-on-surface dark:text-dark-on-surface">
-              {formatMoney(ov?.total_wealth, baseCurrency)}
-            </p>
-            <p className="text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Inv. {formatMoney(ov?.total_market_value, baseCurrency)} · Efect.{" "}
-              {formatMoney(ov?.total_cash, baseCurrency)}
-            </p>
-          </div>
+          {overviewQ.isLoading ? (
+            <div className="flex flex-col gap-2">
+              <div className="h-8 w-32 animate-pulse rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high" />
+              <div className="h-4 w-28 animate-pulse rounded bg-light-surface-container-low dark:bg-dark-surface-container-high" />
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1">
+              <p className="font-headline text-headline-lg tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                {formatMoney(ov?.total_market_value, baseCurrency)}
+              </p>
+              <p className="text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {totalWealthNum > 0
+                  ? `${formatPct(investedSharePct, false)} del patrimonio`
+                  : "Valor actual de tus activos"}
+              </p>
+            </div>
+          )}
         </article>
 
         <article className="surface-card flex h-full flex-col justify-between gap-4 p-6">
-          <header className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
-              <DotMatrixIcon variant="trend" />
-              <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Invertido vs. Sin invertir
-              </h2>
-            </div>
-            <span className="broker-badge">TOT</span>
+          <header className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+            <DotMatrixIcon variant="interest" />
+            <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Efectivo disponible
+            </h2>
           </header>
-          <div className="flex flex-col gap-1">
-            <p className={`font-headline text-headline-lg tabular-nums ${deltaTone(ov?.invest_diff_base)}`}>
-              {formatMoney(ov?.invest_diff_base, baseCurrency, true)}
-            </p>
-            <p className="text-balance text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Aportado {formatMoney(ov?.money_invested_net, baseCurrency)} (
-              <span className={deltaTone(ov?.invest_diff_pct)}>
-                {formatPct(ov?.invest_diff_pct)}
-              </span>
-              )
-            </p>
-          </div>
+          {overviewQ.isLoading ? (
+            <div className="flex flex-col gap-2">
+              <div className="h-8 w-32 animate-pulse rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high" />
+              <div className="h-4 w-28 animate-pulse rounded bg-light-surface-container-low dark:bg-dark-surface-container-high" />
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1">
+              <p className="font-headline text-headline-lg tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                {formatMoney(ov?.total_cash, baseCurrency)}
+              </p>
+              <p className="text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {totalWealthNum > 0
+                  ? `${formatPct(cashSharePct, false)} del patrimonio`
+                  : "Liquidez en tus cuentas"}
+              </p>
+            </div>
+          )}
         </article>
 
         <article className="surface-card flex h-full flex-col justify-between gap-4 p-6">
-          <header className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
-              <DotMatrixIcon variant="daily" />
-              <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Variación Diaria
-              </h2>
-            </div>
-            <span className="broker-badge">HOY</span>
+          <header className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+            <DotMatrixIcon variant="trend" />
+            <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Ganancia por invertir
+            </h2>
           </header>
-          <div className="flex flex-col gap-1">
-            <p className={`font-headline text-headline-lg tabular-nums ${deltaTone(ov?.daily_change_base)}`}>
-              {formatMoney(ov?.daily_change_base, baseCurrency, true)}
-            </p>
-            <p className={`text-body-sm tabular-nums ${deltaTone(ov?.daily_change_pct)}`}>
-              {formatPct(ov?.daily_change_pct)} respecto al cierre
-            </p>
-          </div>
+          {overviewQ.isLoading ? (
+            <div className="flex flex-col gap-2">
+              <div className="h-8 w-32 animate-pulse rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high" />
+              <div className="h-4 w-36 animate-pulse rounded bg-light-surface-container-low dark:bg-dark-surface-container-high" />
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1">
+              <p
+                className={`font-headline text-headline-lg tabular-nums ${deltaTone(ov?.invest_diff_base)}`}
+              >
+                {formatMoney(ov?.invest_diff_base, baseCurrency, true)}
+              </p>
+              <p className="text-balance text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Aportado {formatMoney(ov?.money_invested_net, baseCurrency)} (
+                <span className={deltaTone(ov?.invest_diff_pct)}>
+                  {formatPct(ov?.invest_diff_pct)}
+                </span>
+                )
+              </p>
+            </div>
+          )}
         </article>
 
-        <article className="surface-card flex h-full flex-col justify-between gap-4 p-6">
-          <header className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+        <button
+          type="button"
+          onClick={() => onNavigateSavings?.()}
+          className="group surface-card-interactive flex h-full flex-col justify-between gap-4 p-6 text-left"
+        >
+          <header className="flex w-full items-center justify-between gap-2 text-light-on-surface dark:text-dark-on-surface">
+            <div className="flex items-center gap-2">
               <DotMatrixIcon variant="savings" />
               <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Ahorro Neto (mes)
+                {formatSavingsCardTitle(savingsQ.data?.selected_month)}
               </h2>
             </div>
-            <span className="broker-badge">MES</span>
+            <ArrowRight className="h-4 w-4 text-light-on-surface-variant opacity-50 transition-transform duration-state-change group-hover:translate-x-0.5 group-hover:opacity-100 dark:text-dark-on-surface-variant" />
           </header>
-          <div className="flex flex-col gap-1">
-            <p className={`font-headline text-headline-lg tabular-nums ${deltaTone(savingsQ.data?.net_savings)}`}>
-              {formatMoney(savingsQ.data?.net_savings, baseCurrency, true)}
-            </p>
-            <p className="text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Tasa de ahorro: {formatPct(savingsQ.data?.savings_rate_pct, false)}
-            </p>
-          </div>
-        </article>
+          {savingsQ.isLoading ? (
+            <div className="flex flex-col gap-2">
+              <div className="h-8 w-32 animate-pulse rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high" />
+              <div className="h-4 w-28 animate-pulse rounded bg-light-surface-container-low dark:bg-dark-surface-container-high" />
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1">
+              <p
+                className={`font-headline text-headline-lg tabular-nums ${deltaTone(savingsQ.data?.net_savings)}`}
+              >
+                {formatMoney(savingsQ.data?.net_savings, baseCurrency, true)}
+              </p>
+              <p className="text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {savingsQ.data && savingsQ.data.transaction_count === 0
+                  ? "Sin movimientos este mes"
+                  : `Tasa de ahorro: ${formatPct(savingsQ.data?.savings_rate_pct, false)}`}
+              </p>
+            </div>
+          )}
+        </button>
       </section>
 
-      {/* 5 Connected Broker Account Cards (Nothing Widget Cards) */}
-      <section aria-label="Tus cuentas conectadas" className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
-            Tus cuentas conectadas
-          </h2>
-          <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            {accountCards.length > 0 ? `${accountCards.length} brókers activos · ` : ""}
-            Pulsa para filtrar Cartera
-          </p>
-        </div>
+      {/* Connected Account Cards */}
+      {(divQ.isLoading || accountCards.length > 0) && (
+        <section aria-label="Tus cuentas" className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+              Tus cuentas
+            </h2>
+            {!divQ.isLoading && (
+              <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {accountCards.length === 1
+                  ? "1 cuenta conectada"
+                  : `${accountCards.length} cuentas conectadas`}
+              </p>
+            )}
+          </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {accountCards.map((item) => {
-            const weight = totalWealthNum > 0 ? (item.total / totalWealthNum) * 100 : 0;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => onSelectBroker?.(item.key)}
-                className="surface-card-interactive flex h-full flex-col justify-between gap-4 p-5 text-left"
-              >
-                <div className="flex w-full items-center justify-between gap-2">
-                  <span className="rounded-full bg-light-surface-container-low px-2.5 py-0.5 font-mono text-mono-sm text-light-on-surface dark:bg-dark-surface-container-high dark:text-dark-on-surface">
-                    {brokerShort(item.key)}
-                  </span>
-                  <span className="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    {formatPct(weight, false)}
-                  </span>
-                </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {accountCards.map((item) => {
+              const weight = totalWealthNum > 0 ? (item.total / totalWealthNum) * 100 : 0;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => onSelectBroker?.(item.key)}
+                  className="group surface-card-interactive flex h-full flex-col justify-between gap-4 p-5 text-left"
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <h3 className="font-label text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                      {brokerLabel(item.key)}
+                    </h3>
+                    <span className="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      {formatPct(weight, false)}
+                    </span>
+                  </div>
 
-                <div className="flex flex-col gap-1">
-                  <h3 className="font-label text-label-lg text-light-on-surface dark:text-dark-on-surface">
-                    {brokerLabel(item.key)}
-                  </h3>
                   <p className="font-headline text-headline-md tabular-nums text-light-on-surface dark:text-dark-on-surface">
                     {formatMoney(item.total, baseCurrency)}
                   </p>
-                </div>
 
-                <div className="flex w-full items-center justify-between gap-2 pt-1">
-                  <span className="text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    {formatMoney(item.cash, baseCurrency)}
-                  </span>
-                  <span className="broker-badge">
-                    {item.source === "snapshot" ? "oficial" : "calc."}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+                  <div className="flex w-full items-center justify-between gap-2 pt-1">
+                    <span className="text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      {item.cash > 0
+                        ? `Efectivo: ${formatMoney(item.cash, baseCurrency)}`
+                        : "Sin efectivo"}
+                    </span>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-light-on-surface-variant opacity-50 transition-transform duration-state-change group-hover:translate-x-0.5 group-hover:opacity-100 dark:text-dark-on-surface-variant" />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

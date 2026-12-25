@@ -19,8 +19,11 @@ import {
   brokerLabel,
   deltaBadgeTone,
   deltaTone,
+  formatChartAxisDate,
+  formatChartTooltipDate,
   formatMoney,
   formatPct,
+  type ChartDateAxisMode,
 } from "../lib/format";
 
 const PERIODS = [
@@ -31,6 +34,71 @@ const PERIODS = [
   { id: "ALL", label: "Todo" },
 ];
 
+interface TooltipEntry {
+  dataKey?: string | number | ((obj: unknown) => unknown);
+  value?: string | number | ReadonlyArray<string | number>;
+  color?: string;
+}
+
+interface ChartTooltipProps {
+  active?: boolean;
+  label?: string | number;
+  payload?: ReadonlyArray<TooltipEntry>;
+  formatValue: (value: number) => string;
+  formatName: (key: string) => string;
+}
+
+function ChartTooltip({ active, label, payload, formatValue, formatName }: ChartTooltipProps) {
+  if (!active || !payload || payload.length === 0) return null;
+  const rows = payload.filter((entry) => entry.value !== null && entry.value !== undefined);
+  if (rows.length === 0) return null;
+
+  return (
+    <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 shadow-sm dark:border-dark-outline-variant dark:bg-dark-surface-container-highest dark:shadow-none">
+      <p className="mb-1.5 font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        {formatChartTooltipDate(String(label ?? ""))}
+      </p>
+      <div className="flex flex-col gap-1">
+        {rows.map((entry, idx) => {
+          const key = typeof entry.dataKey === "string" || typeof entry.dataKey === "number"
+            ? String(entry.dataKey)
+            : String(idx);
+          const rawVal = Array.isArray(entry.value) ? entry.value[0] : entry.value;
+          const numVal = Number(rawVal ?? 0);
+          const isDashed = key === "no_invest_total";
+          const isDotted = key === "benchmark_pct";
+          return (
+            <div key={key} className="flex items-center justify-between gap-4 text-body-sm">
+              <span className="inline-flex items-center gap-1.5 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {isDashed ? (
+                  <span
+                    className="inline-block h-0 w-3 border-t border-dashed"
+                    style={{ borderColor: entry.color }}
+                  />
+                ) : isDotted ? (
+                  <span
+                    className="inline-block h-0 w-3 border-t border-dotted"
+                    style={{ borderColor: entry.color }}
+                  />
+                ) : (
+                  <span
+                    className="inline-block h-0.5 w-3"
+                    style={{ backgroundColor: entry.color }}
+                  />
+                )}
+                <span>{formatName(key)}</span>
+              </span>
+              <span className="font-mono text-mono-sm tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                {formatValue(numVal)}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 interface PortfolioEvolutionChartProps {
   mode: "total" | "invested";
   baseCurrency: string;
@@ -40,6 +108,7 @@ interface PortfolioEvolutionChartProps {
   dailyChangeBase?: string | number;
   dailyChangePct?: string | number;
   subtitle?: string;
+  headlineDetail?: string;
   showHeadline?: boolean;
 }
 
@@ -52,6 +121,7 @@ export function PortfolioEvolutionChart({
   dailyChangeBase,
   dailyChangePct,
   subtitle,
+  headlineDetail,
   showHeadline = true,
 }: PortfolioEvolutionChartProps) {
   const [period, setPeriod] = useState("1Y");
@@ -75,7 +145,6 @@ export function PortfolioEvolutionChart({
     const pts = historyQ.data?.series ?? [];
     return pts.map((pt) => {
       const row: Record<string, string | number | null> = {
-        date: pt.date.slice(5),
         fullDate: pt.date,
         value: Number(isTotalMode ? pt.total : pt.invested),
         no_invest_total: pt.no_invest_total !== null ? Number(pt.no_invest_total) : null,
@@ -103,6 +172,44 @@ export function PortfolioEvolutionChart({
   const firstPt = series[0];
   const lastPt = series[series.length - 1];
 
+  const xAxisConfig = useMemo<{
+    mode: ChartDateAxisMode;
+    ticks: string[] | undefined;
+    includeYearOnJan: boolean;
+  }>(() => {
+    if (!firstPt || !lastPt) {
+      return { mode: "month", ticks: undefined, includeYearOnJan: false };
+    }
+    const m1 = /^(\d{4})-(\d{2})-(\d{2})/.exec(firstPt.date);
+    const m2 = /^(\d{4})-(\d{2})-(\d{2})/.exec(lastPt.date);
+    const startMs = m1 ? new Date(Number(m1[1]), Number(m1[2]) - 1, Number(m1[3])).getTime() : 0;
+    const endMs = m2 ? new Date(Number(m2[1]), Number(m2[2]) - 1, Number(m2[3])).getTime() : 0;
+    const spanDays = startMs && endMs ? Math.max(0, (endMs - startMs) / 86_400_000) : 0;
+    const spansMultipleYears = Boolean(m1 && m2 && m1[1] !== m2[1]);
+
+    const mode: ChartDateAxisMode =
+      period === "1M" || period === "3M" || spanDays <= 95
+        ? "day"
+        : spanDays > 380
+          ? "month-year"
+          : "month";
+
+    if (mode === "day") {
+      return { mode, ticks: undefined, includeYearOnJan: spansMultipleYears };
+    }
+
+    const seenMonths = new Set<string>();
+    const ticks: string[] = [];
+    for (const pt of series) {
+      const ym = pt.date.slice(0, 7);
+      if (!seenMonths.has(ym)) {
+        seenMonths.add(ym);
+        ticks.push(pt.date);
+      }
+    }
+    return { mode, ticks, includeYearOnJan: spansMultipleYears };
+  }, [series, firstPt, lastPt, period]);
+
   const computedValue = showAll
     ? headlineValue !== undefined
       ? Number(headlineValue)
@@ -112,31 +219,40 @@ export function PortfolioEvolutionChart({
         return acc + Number(src?.[b] ?? 0);
       }, 0);
 
+  const periodSummary = useMemo(() => {
+    if (comparingBenchmark || series.length < 2 || !firstPt || !lastPt) {
+      return null;
+    }
+    const startVal = showAll
+      ? Number(isTotalMode ? firstPt.total : firstPt.invested)
+      : selectedAccounts.reduce((acc, b) => {
+          const src = isTotalMode ? firstPt.by_broker : firstPt.invested_by_broker;
+          return acc + Number(src?.[b] ?? 0);
+        }, 0);
+    const endVal = showAll
+      ? Number(isTotalMode ? lastPt.total : lastPt.invested)
+      : selectedAccounts.reduce((acc, b) => {
+          const src = isTotalMode ? lastPt.by_broker : lastPt.invested_by_broker;
+          return acc + Number(src?.[b] ?? 0);
+        }, 0);
+    const delta = endVal - startVal;
+    const pct = startVal > 0 ? (delta / startVal) * 100 : null;
+    return { delta, pct };
+  }, [comparingBenchmark, series.length, firstPt, lastPt, showAll, isTotalMode, selectedAccounts]);
+
   // Determine period sign so the hero line uses green when >= 0 and red when < 0
   const periodPositive = useMemo(() => {
     if (!lastPt) return true;
     if (comparingBenchmark) return Number(lastPt.twr_pct) >= 0;
-    if (isTotalMode && lastPt.no_invest_total !== null) {
-      return Number(lastPt.total) - Number(lastPt.no_invest_total) >= 0;
-    }
-    if (firstPt) {
-      const startVal = Number(isTotalMode ? firstPt.total : firstPt.invested);
-      const endVal = Number(isTotalMode ? lastPt.total : lastPt.invested);
-      return endVal - startVal >= 0;
-    }
+    if (periodSummary !== null) return periodSummary.delta >= 0;
     return true;
-  }, [firstPt, lastPt, comparingBenchmark, isTotalMode]);
+  }, [lastPt, comparingBenchmark, periodSummary]);
 
   const seriesStroke = periodPositive ? chart.gain : chart.loss;
   const periodLabel = PERIODS.find((p) => p.id === period)?.label ?? period;
   const benchName =
     historyQ.data?.benchmarks_available.find((b) => b.symbol === benchmark)?.name ?? benchmark;
   const showNoInvestLine = isTotalMode && showAll && !comparingBenchmark && hasInvestments;
-
-  const vsNoInvestDiff =
-    lastPt && lastPt.no_invest_total !== null
-      ? Number(lastPt.total) - Number(lastPt.no_invest_total)
-      : null;
 
   return (
     <section
@@ -152,7 +268,9 @@ export function PortfolioEvolutionChart({
                 ? isTotalMode
                   ? "Patrimonio total"
                   : "Evolución invertida (sin liquidez)"
-                : "Selección por cuenta")}
+                : selectedAccounts.length === 1
+                  ? brokerLabel(selectedAccounts[0])
+                  : `${selectedAccounts.length} cuentas seleccionadas`)}
           </p>
 
           {showHeadline && (
@@ -171,7 +289,7 @@ export function PortfolioEvolutionChart({
                   ) : (
                     <TrendingDown className="h-3.5 w-3.5" />
                   )}
-                  {formatPct(dailyChangePct)} hoy
+                  {formatMoney(dailyChangeBase, baseCurrency, true)} ({formatPct(dailyChangePct)}) hoy
                 </span>
               )}
             </div>
@@ -179,9 +297,9 @@ export function PortfolioEvolutionChart({
 
           {comparingBenchmark && lastPt && (
             <p className="text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Comparativa TWR ({periodLabel}):{" "}
+              Rentabilidad ({periodLabel}):{" "}
               <span className={deltaTone(lastPt.twr_pct)}>
-                TrackIt {formatPct(lastPt.twr_pct)}
+                Tu cartera {formatPct(lastPt.twr_pct)}
               </span>{" "}
               vs.{" "}
               <span className="text-light-on-surface dark:text-dark-on-surface">
@@ -190,12 +308,31 @@ export function PortfolioEvolutionChart({
             </p>
           )}
 
-          {!comparingBenchmark && showNoInvestLine && vsNoInvestDiff !== null && (
+          {!comparingBenchmark && ((showAll && headlineDetail) || periodSummary) && (
             <p className="text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Diferencia frente a sin invertir:{" "}
-              <span className={deltaTone(vsNoInvestDiff)}>
-                {formatMoney(vsNoInvestDiff, baseCurrency, true)}
-              </span>
+              {showAll && headlineDetail ? (
+                <>
+                  {headlineDetail}
+                  {periodSummary && (
+                    <>
+                      {" · "}
+                      {periodLabel}:{" "}
+                      <span className={deltaTone(periodSummary.delta)}>
+                        {formatMoney(periodSummary.delta, baseCurrency, true)}
+                        {periodSummary.pct !== null ? ` (${formatPct(periodSummary.pct)})` : ""}
+                      </span>
+                    </>
+                  )}
+                </>
+              ) : periodSummary ? (
+                <>
+                  Variación ({periodLabel}):{" "}
+                  <span className={deltaTone(periodSummary.delta)}>
+                    {formatMoney(periodSummary.delta, baseCurrency, true)}
+                    {periodSummary.pct !== null ? ` (${formatPct(periodSummary.pct)})` : ""}
+                  </span>
+                </>
+              ) : null}
             </p>
           )}
         </div>
@@ -286,7 +423,7 @@ export function PortfolioEvolutionChart({
                 className="inline-block h-0 w-3 border-t border-dashed"
                 style={{ borderColor: chart.referenceLine }}
               />
-              Sin invertir
+              Si no inviertes
             </span>
           )}
           {comparingBenchmark && (
@@ -307,16 +444,33 @@ export function PortfolioEvolutionChart({
           <div className="flex h-full items-center justify-center">
             <Loader2 className="h-5 w-5 animate-spin text-light-on-surface-variant dark:text-dark-on-surface-variant" />
           </div>
+        ) : historyQ.isError ? (
+          <div className="flex h-full items-center justify-center px-4 text-center text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            No se pudo cargar la evolución patrimonial.
+          </div>
+        ) : chartData.length === 0 ? (
+          <div className="flex h-full items-center justify-center px-4 text-center text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Aún no hay historial suficiente para mostrar el gráfico.
+          </div>
         ) : comparingBenchmark ? (
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid stroke={chart.grid} vertical={false} />
               <XAxis
-                dataKey="date"
+                dataKey="fullDate"
+                ticks={xAxisConfig.ticks}
                 tick={chart.axisFont}
                 tickLine={false}
                 axisLine={false}
-                minTickGap={28}
+                tickFormatter={(v) =>
+                  formatChartAxisDate(
+                    String(v ?? ""),
+                    xAxisConfig.mode,
+                    xAxisConfig.includeYearOnJan,
+                  )
+                }
+                minTickGap={xAxisConfig.mode === "day" ? 52 : 44}
+                padding={{ left: 6, right: 6 }}
               />
               <YAxis
                 tick={chart.axisFont}
@@ -326,16 +480,17 @@ export function PortfolioEvolutionChart({
                 width={48}
               />
               <Tooltip
-                formatter={(value, name) => {
-                  const n = Number(value ?? 0);
-                  return [
-                    `${n >= 0 ? "+" : ""}${n.toFixed(2).replace(".", ",")}\u202F%`,
-                    name === "twr_pct" ? "TrackIt (TWR)" : benchName,
-                  ];
-                }}
-                contentStyle={chart.tooltipStyle}
-                itemStyle={chart.tooltipItemStyle}
-                labelStyle={chart.tooltipLabelStyle}
+                content={(props) => (
+                  <ChartTooltip
+                    active={props.active}
+                    label={props.label}
+                    payload={props.payload as ReadonlyArray<TooltipEntry> | undefined}
+                    formatValue={(n) =>
+                      `${n >= 0 ? "+" : ""}${n.toFixed(2).replace(".", ",")}\u202F%`
+                    }
+                    formatName={(key) => (key === "twr_pct" ? "Tu cartera" : benchName)}
+                  />
+                )}
               />
               <Line
                 type="monotone"
@@ -376,11 +531,20 @@ export function PortfolioEvolutionChart({
               </defs>
               <CartesianGrid stroke={chart.grid} vertical={false} />
               <XAxis
-                dataKey="date"
+                dataKey="fullDate"
+                ticks={xAxisConfig.ticks}
                 tick={chart.axisFont}
                 tickLine={false}
                 axisLine={false}
-                minTickGap={28}
+                tickFormatter={(v) =>
+                  formatChartAxisDate(
+                    String(v ?? ""),
+                    xAxisConfig.mode,
+                    xAxisConfig.includeYearOnJan,
+                  )
+                }
+                minTickGap={xAxisConfig.mode === "day" ? 52 : 44}
+                padding={{ left: 6, right: 6 }}
               />
               <YAxis
                 tick={chart.axisFont}
@@ -390,17 +554,21 @@ export function PortfolioEvolutionChart({
                 width={46}
               />
               <Tooltip
-                formatter={(value, name) => [
-                  formatMoney(Number(value ?? 0), baseCurrency),
-                  name === "no_invest_total"
-                    ? "Sin invertir"
-                    : isTotalMode
-                      ? "Patrimonio total"
-                      : "Invertido",
-                ]}
-                contentStyle={chart.tooltipStyle}
-                itemStyle={chart.tooltipItemStyle}
-                labelStyle={chart.tooltipLabelStyle}
+                content={(props) => (
+                  <ChartTooltip
+                    active={props.active}
+                    label={props.label}
+                    payload={props.payload as ReadonlyArray<TooltipEntry> | undefined}
+                    formatValue={(n) => formatMoney(n, baseCurrency)}
+                    formatName={(key) =>
+                      key === "no_invest_total"
+                        ? "Si no inviertes"
+                        : isTotalMode
+                          ? "Patrimonio"
+                          : "Invertido"
+                    }
+                  />
+                )}
               />
               <Area
                 type="monotone"
@@ -429,11 +597,20 @@ export function PortfolioEvolutionChart({
             <LineChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid stroke={chart.grid} vertical={false} />
               <XAxis
-                dataKey="date"
+                dataKey="fullDate"
+                ticks={xAxisConfig.ticks}
                 tick={chart.axisFont}
                 tickLine={false}
                 axisLine={false}
-                minTickGap={28}
+                tickFormatter={(v) =>
+                  formatChartAxisDate(
+                    String(v ?? ""),
+                    xAxisConfig.mode,
+                    xAxisConfig.includeYearOnJan,
+                  )
+                }
+                minTickGap={xAxisConfig.mode === "day" ? 52 : 44}
+                padding={{ left: 6, right: 6 }}
               />
               <YAxis
                 tick={chart.axisFont}
@@ -442,13 +619,15 @@ export function PortfolioEvolutionChart({
                 width={50}
               />
               <Tooltip
-                formatter={(value, name) => [
-                  formatMoney(Number(value ?? 0), baseCurrency),
-                  brokerLabel(String(name ?? "")),
-                ]}
-                contentStyle={chart.tooltipStyle}
-                itemStyle={chart.tooltipItemStyle}
-                labelStyle={chart.tooltipLabelStyle}
+                content={(props) => (
+                  <ChartTooltip
+                    active={props.active}
+                    label={props.label}
+                    payload={props.payload as ReadonlyArray<TooltipEntry> | undefined}
+                    formatValue={(n) => formatMoney(n, baseCurrency)}
+                    formatName={(key) => brokerLabel(key)}
+                  />
+                )}
               />
               {selectedAccounts.map((brk, idx) => (
                 <Line

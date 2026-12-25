@@ -14,12 +14,12 @@ import {
 
 export type AppPage = "inicio" | "ahorro" | "cartera" | "impuestos" | "copiloto" | "ajustes";
 
-const PRIMARY_NAV: { id: AppPage; label: string; icon: typeof Home; tag?: string }[] = [
+const PRIMARY_NAV: { id: AppPage; label: string; icon: typeof Home }[] = [
   { id: "inicio", label: "Inicio", icon: Home },
   { id: "ahorro", label: "Ahorro", icon: PiggyBank },
   { id: "cartera", label: "Cartera", icon: Briefcase },
   { id: "impuestos", label: "Impuestos", icon: Receipt },
-  { id: "copiloto", label: "Copiloto IA", icon: Sparkles, tag: "F3" },
+  { id: "copiloto", label: "Copiloto IA", icon: Sparkles },
 ];
 
 interface LayoutProps {
@@ -130,7 +130,7 @@ export function Layout({
                   <p className="truncate text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                     {userEmail
                       ? `${userEmail}${userRole === "admin" ? " · Admin" : ""}`
-                      : "Cartera principal · Beta local"}
+                      : "Cartera principal"}
                   </p>
                 </div>
 
@@ -152,19 +152,14 @@ export function Layout({
                     onToggleTheme();
                     setMenuOpen(false);
                   }}
-                  className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-label-lg text-light-on-surface transition-colors duration-state-change hover:bg-light-surface-container-low dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-label-lg text-light-on-surface transition-colors duration-state-change hover:bg-light-surface-container-low dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
                 >
-                  <span className="flex items-center gap-2.5">
-                    {theme === "dark" ? (
-                      <Sun className="h-4 w-4 text-light-on-surface-variant dark:text-dark-on-surface-variant" />
-                    ) : (
-                      <Moon className="h-4 w-4 text-light-on-surface-variant dark:text-dark-on-surface-variant" />
-                    )}
-                    <span>{theme === "dark" ? "Modo claro" : "Modo oscuro"}</span>
-                  </span>
-                  <span className="rounded-full bg-light-surface-container-low px-2 py-0.5 font-mono text-mono-sm text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant">
-                    {theme === "dark" ? "Osc." : "Cla."}
-                  </span>
+                  {theme === "dark" ? (
+                    <Sun className="h-4 w-4 text-light-on-surface-variant dark:text-dark-on-surface-variant" />
+                  ) : (
+                    <Moon className="h-4 w-4 text-light-on-surface-variant dark:text-dark-on-surface-variant" />
+                  )}
+                  <span>{theme === "dark" ? "Modo claro" : "Modo oscuro"}</span>
                 </button>
 
                 {onSignOut && (
@@ -193,7 +188,7 @@ export function Layout({
             aria-label="Navegación principal"
             className="sticky top-20 flex flex-col gap-1"
           >
-            {PRIMARY_NAV.map(({ id, label, icon: Icon, tag }) => {
+            {PRIMARY_NAV.map(({ id, label, icon: Icon }) => {
               const active = activePage === id;
               return (
                 <button
@@ -202,33 +197,21 @@ export function Layout({
                   aria-label={label}
                   aria-current={active ? "page" : undefined}
                   onClick={() => onNavigate(id)}
-                  className={`group relative flex w-full items-center justify-center rounded px-2 py-2.5 font-label text-label-lg transition-colors duration-state-change xl:justify-between xl:gap-2 xl:px-3 xl:py-2 ${
+                  className={`group relative flex w-full items-center justify-center rounded px-2 py-2.5 font-label text-label-lg transition-colors duration-state-change xl:justify-start xl:gap-3 xl:px-3 xl:py-2 ${
                     active
                       ? "border border-light-outline-variant bg-light-surface-container-high text-light-on-surface dark:border-dark-outline-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface"
                       : "border border-transparent text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container-high/40 dark:hover:text-dark-on-surface"
                   }`}
                 >
-                  <span className="flex items-center gap-3">
-                    <Icon className="h-[18px] w-[18px] shrink-0" />
-                    <span className="hidden xl:inline">{label}</span>
-                  </span>
-                  {tag && (
-                    <span className="hidden rounded-sm bg-light-surface-container-high px-1.5 py-0.5 font-mono text-mono-sm text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant xl:inline">
-                      {tag}
-                    </span>
-                  )}
+                  <Icon className="h-[18px] w-[18px] shrink-0" />
+                  <span className="hidden xl:inline">{label}</span>
 
                   {/* Floating tooltip shown only in compact icon-rail mode (md–lg) */}
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute left-full top-1/2 z-40 ml-3 hidden -translate-y-1/2 items-center gap-1.5 whitespace-nowrap rounded-lg border border-light-outline-variant bg-light-surface-container-lowest px-2.5 py-1.5 font-label text-label-md text-light-on-surface opacity-0 shadow-sm transition-opacity duration-state-change group-hover:opacity-100 group-focus-visible:opacity-100 dark:border-dark-outline-variant dark:bg-dark-surface-container-highest dark:text-dark-on-surface dark:shadow-none md:inline-flex xl:hidden"
+                    className="pointer-events-none absolute left-full top-1/2 z-40 ml-3 hidden -translate-y-1/2 items-center whitespace-nowrap rounded-lg border border-light-outline-variant bg-light-surface-container-lowest px-2.5 py-1.5 font-label text-label-md text-light-on-surface opacity-0 shadow-sm transition-opacity duration-state-change group-hover:opacity-100 group-focus-visible:opacity-100 dark:border-dark-outline-variant dark:bg-dark-surface-container-highest dark:text-dark-on-surface dark:shadow-none md:inline-flex xl:hidden"
                   >
-                    <span>{label}</span>
-                    {tag && (
-                      <span className="rounded-sm bg-light-surface-container-low px-1 py-0.5 font-mono text-[10px] leading-none text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant">
-                        {tag}
-                      </span>
-                    )}
+                    {label}
                   </span>
                 </button>
               );
@@ -237,11 +220,10 @@ export function Layout({
 
           <div className="sticky bottom-4 mt-8 border-t border-light-outline-variant pt-4 text-center dark:border-dark-outline-variant xl:text-left">
             <p className="hidden font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant xl:block">
-              Contabilidad local
+              Divisa base
             </p>
             <p className="mt-0 font-mono text-mono-sm tabular-nums text-light-on-surface dark:text-dark-on-surface xl:mt-1">
-              <span className="xl:hidden">{baseCurrency}</span>
-              <span className="hidden xl:inline">FIFO · {baseCurrency}</span>
+              {baseCurrency}
             </p>
           </div>
         </aside>

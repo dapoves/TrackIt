@@ -116,6 +116,49 @@ export function formatMonthLabel(ym: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+export type ChartDateAxisMode = "day" | "month" | "month-year";
+
+function parseIsoDate(iso: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const d = new Date(year, month - 1, day);
+  if (Number.isNaN(d.getTime())) return null;
+  return d;
+}
+
+function shortMonthEs(d: Date): string {
+  const raw = new Intl.DateTimeFormat("es-ES", { month: "short" }).format(d).replace(/\.$/, "");
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+export function formatChartAxisDate(
+  iso: string,
+  mode: ChartDateAxisMode,
+  includeYearOnJan = true,
+): string {
+  const d = parseIsoDate(iso);
+  if (!d) return iso;
+  if (mode === "day") {
+    return `${d.getDate()} ${shortMonthEs(d).toLowerCase()}`;
+  }
+  if (mode === "month-year") {
+    return `${shortMonthEs(d)} ${d.getFullYear()}`;
+  }
+  if (includeYearOnJan && d.getMonth() === 0) {
+    return `${shortMonthEs(d)} ${d.getFullYear()}`;
+  }
+  return shortMonthEs(d);
+}
+
+export function formatChartTooltipDate(iso: string): string {
+  const d = parseIsoDate(iso);
+  if (!d) return iso;
+  return `${d.getDate()} ${shortMonthEs(d).toLowerCase()} ${d.getFullYear()}`;
+}
+
 export function deltaTone(value: string | number | null | undefined): string {
   const n = typeof value === "number" ? value : Number(value ?? 0);
   if (n > 0) return "text-light-gain dark:text-dark-gain";
