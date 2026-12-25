@@ -30,10 +30,347 @@ from app.models.transaction import Transaction
 from app.services.market_data import (
     BENCHMARK_DEFINITIONS,
     load_fx_lookup,
+    sync_asset_metadata,
     sync_asset_prices,
     sync_benchmarks,
     sync_fx_rates,
 )
+
+COUNTRY_TO_REGION: dict[str, str] = {
+    "United States": "North America",
+    "Canada": "North America",
+    "Spain": "Europe",
+    "Netherlands": "Europe",
+    "France": "Europe",
+    "Germany": "Europe",
+    "United Kingdom": "Europe",
+    "Ireland": "Europe",
+    "Switzerland": "Europe",
+    "Denmark": "Europe",
+    "Italy": "Europe",
+    "Sweden": "Europe",
+    "Belgium": "Europe",
+    "Finland": "Europe",
+    "Norway": "Europe",
+    "Austria": "Europe",
+    "Portugal": "Europe",
+    "Luxembourg": "Europe",
+    "Poland": "Europe",
+    "Japan": "Asia-Pacific",
+    "Australia": "Asia-Pacific",
+    "Singapore": "Asia-Pacific",
+    "Hong Kong": "Asia-Pacific",
+    "South Korea": "Asia-Pacific",
+    "Taiwan": "Asia-Pacific",
+    "New Zealand": "Asia-Pacific",
+    "Israel": "Asia-Pacific",
+    "China": "Emerging Markets",
+    "India": "Emerging Markets",
+    "Brazil": "Emerging Markets",
+    "Mexico": "Emerging Markets",
+    "South Africa": "Emerging Markets",
+    "Cayman Islands": "Emerging Markets",
+    "Bermuda": "Emerging Markets",
+    "Indonesia": "Emerging Markets",
+    "Saudi Arabia": "Emerging Markets",
+    "Global": "Global / Crypto",
+}
+
+SYMBOL_SUFFIX_COUNTRY: dict[str, str] = {
+    ".TO": "Canada",
+    ".V": "Canada",
+    ".AS": "Netherlands",
+    ".PA": "France",
+    ".DE": "Germany",
+    ".L": "United Kingdom",
+    ".MC": "Spain",
+    ".MI": "Italy",
+    ".SW": "Switzerland",
+    ".T": "Japan",
+    ".HK": "Hong Kong",
+    ".AX": "Australia",
+    ".KS": "South Korea",
+    ".TW": "Taiwan",
+    ".ST": "Sweden",
+    ".CO": "Denmark",
+    ".OL": "Norway",
+    ".HE": "Finland",
+    ".BR": "Belgium",
+}
+
+
+def _infer_country_from_symbol(
+    symbol: str | None,
+    known_stock_countries: dict[str, str],
+) -> str | None:
+    if not symbol:
+        return None
+    sym = symbol.strip().upper()
+    if not sym:
+        return None
+    if sym in known_stock_countries:
+        return known_stock_countries[sym]
+    base_sym = sym.split(".", 1)[0]
+    if base_sym in known_stock_countries:
+        return known_stock_countries[base_sym]
+    for suffix, country in SYMBOL_SUFFIX_COUNTRY.items():
+        if sym.endswith(suffix):
+            return country
+    if "." not in sym and sym.isalpha():
+        return "United States"
+    return None
+
+
+def _canonical_holding_key(symbol: str | None, name: str | None) -> str:
+    raw = (symbol or name or "").strip().upper()
+    if raw.endswith(".US"):
+        raw = raw[:-3]
+    return raw
+
+
+def _serialize_bucket(
+    totals: dict[str, Decimal],
+    denominator: Decimal,
+    *,
+    limit: int | None = None,
+) -> list[dict[str, str]]:
+    ordered = sorted(totals.items(), key=lambda kv: kv[1], reverse=True)
+    if limit is not None:
+        ordered = ordered[:limit]
+    return [
+        {
+            "key": k,
+            "value": _q2(v),
+            "weight_pct": _q2(
+                (v / denominator * Decimal("100")) if denominator > 0 else Decimal("0")
+            ),
+        }
+        for k, v in ordered
+        if v > Decimal("0")
+    ]
+
+
+def compute_deep_diversification(
+    positions: list[Any],
+    assets_by_id: dict[str, Asset],
+    total_market_value: Decimal,
+) -> dict[str, Any]:
+    """Compute sector, country, region, and ETF look-through underlying exposure in pure Decimal."""
+    by_sector: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+    by_country: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+    by_region: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+
+    # Lookup table of known ticker -> country from cached stock metadata
+    known_stock_countries: dict[str, str] = {}
+    for asset in assets_by_id.values():
+        if asset.country and asset.country != "Global":
+            if asset.ticker:
+                known_stock_countries[asset.ticker.upper()] = asset.country
+            if asset.market_symbol:
+                known_stock_countries[asset.market_symbol.upper()] = asset.country
+
+    sector_covered_mv = Decimal("0")
+    country_covered_mv = Decimal("0")
+    total_etf_mv = Decimal("0")
+    etf_covered_mv = Decimal("0")
+    enriched_assets = 0
+    total_assets = 0
+
+    holdings_agg: dict[str, dict[str, Any]] = {}
+
+    def _ensure_holding(key: str, symbol: str, name: str) -> dict[str, Any]:
+        entry = holdings_agg.get(key)
+        if entry is None:
+            entry = {
+                "key": key,
+                "symbol": symbol,
+                "name": name,
+                "direct_value": Decimal("0"),
+                "etf_value": Decimal("0"),
+                "sources": defaultdict(lambda: Decimal("0")),
+            }
+            holdings_agg[key] = entry
+        elif len(entry["name"]) < 4 and len(name) >= 4:
+            entry["name"] = name
+        return entry
+
+    for p in positions:
+        mv: Decimal = p.market_value_base
+        if mv <= Decimal("0"):
+            continue
+        total_assets += 1
+        asset = assets_by_id.get(p.asset_id)
+        if asset is None:
+            by_sector["Unclassified"] += mv
+            by_country["Unclassified"] += mv
+            by_region["Unclassified"] += mv
+            continue
+
+        is_enriched = bool(
+            asset.sector
+            or asset.country
+            or asset.sector_weights
+            or asset.top_holdings
+            or asset.asset_class == "CRYPTO"
+        )
+        if is_enriched:
+            enriched_assets += 1
+
+        # 1. Sector exposure (with ETF look-through weights)
+        if asset.sector_weights:
+            sum_w = Decimal("0")
+            for sec_name, raw_w in asset.sector_weights.items():
+                try:
+                    w = Decimal(str(raw_w))
+                except Exception:
+                    continue
+                if w <= Decimal("0"):
+                    continue
+                sum_w += w
+                by_sector[str(sec_name)] += mv * w
+            covered_w = min(Decimal("1"), sum_w)
+            sector_covered_mv += mv * covered_w
+            if covered_w < Decimal("1"):
+                by_sector["Unclassified"] += mv * (Decimal("1") - covered_w)
+        elif asset.sector:
+            by_sector[asset.sector] += mv
+            sector_covered_mv += mv
+        elif asset.asset_class == "CRYPTO":
+            by_sector["Crypto"] += mv
+            sector_covered_mv += mv
+        else:
+            by_sector["Unclassified"] += mv
+
+        # 2. Country & Region exposure
+        if asset.asset_class == "CRYPTO":
+            by_country["Global"] += mv
+            by_region["Global / Crypto"] += mv
+            country_covered_mv += mv
+        elif asset.country:
+            by_country[asset.country] += mv
+            region = COUNTRY_TO_REGION.get(asset.country, "Other")
+            by_region[region] += mv
+            country_covered_mv += mv
+        elif asset.top_holdings:
+            covered_w = Decimal("0")
+            for h in asset.top_holdings:
+                if not isinstance(h, dict):
+                    continue
+                try:
+                    w = Decimal(str(h.get("weight", 0)))
+                except Exception:
+                    continue
+                if w <= Decimal("0"):
+                    continue
+                inferred = _infer_country_from_symbol(h.get("symbol"), known_stock_countries)
+                if inferred:
+                    by_country[inferred] += mv * w
+                    by_region[COUNTRY_TO_REGION.get(inferred, "Other")] += mv * w
+                    country_covered_mv += mv * w
+                    covered_w += w
+            covered_w = min(Decimal("1"), covered_w)
+            remainder = mv * (Decimal("1") - covered_w)
+            if remainder > Decimal("0"):
+                by_country["Global / ETF"] += remainder
+                by_region["Global / ETF"] += remainder
+        else:
+            by_country["Unclassified"] += mv
+            by_region["Unclassified"] += mv
+
+        # 3. Look-through underlying holdings (direct + via ETFs)
+        if asset.asset_class == "ETF":
+            total_etf_mv += mv
+            if asset.top_holdings:
+                etf_sum_w = Decimal("0")
+                for h in asset.top_holdings:
+                    if not isinstance(h, dict):
+                        continue
+                    try:
+                        w = Decimal(str(h.get("weight", 0)))
+                    except Exception:
+                        continue
+                    if w <= Decimal("0"):
+                        continue
+                    etf_sum_w += w
+                    h_sym = str(h.get("symbol") or "").strip()
+                    h_name = str(h.get("name") or h_sym).strip()
+                    key = _canonical_holding_key(h_sym, h_name)
+                    if not key:
+                        continue
+                    entry = _ensure_holding(key, h_sym or key, h_name or key)
+                    contrib = mv * w
+                    entry["etf_value"] += contrib
+                    entry["sources"][asset.name] += contrib
+                etf_covered_mv += mv * min(Decimal("1"), etf_sum_w)
+        else:
+            d_sym = asset.ticker or asset.market_symbol or asset.isin or asset.name
+            key = _canonical_holding_key(asset.ticker or asset.market_symbol, asset.name)
+            if key:
+                entry = _ensure_holding(key, d_sym, asset.name)
+                entry["direct_value"] += mv
+
+    # Serialize top 15 underlying exposures sorted by total value
+    lookthrough_rows: list[dict[str, Any]] = []
+    for entry in holdings_agg.values():
+        total_val: Decimal = entry["direct_value"] + entry["etf_value"]
+        if total_val <= Decimal("0"):
+            continue
+        weight = (
+            (total_val / total_market_value * Decimal("100"))
+            if total_market_value > 0
+            else Decimal("0")
+        )
+        sources_list = [
+            {"etf": etf_name, "value": _q2(val)}
+            for etf_name, val in sorted(
+                entry["sources"].items(), key=lambda kv: kv[1], reverse=True
+            )
+            if val > Decimal("0")
+        ]
+        lookthrough_rows.append(
+            {
+                "key": entry["key"],
+                "symbol": entry["symbol"],
+                "name": entry["name"],
+                "direct_value": _q2(entry["direct_value"]),
+                "etf_value": _q2(entry["etf_value"]),
+                "total_value": _q2(total_val),
+                "weight_pct": _q2(weight),
+                "sources": sources_list,
+                "_sort": total_val,
+            }
+        )
+    lookthrough_rows.sort(key=lambda r: r["_sort"], reverse=True)
+    for r in lookthrough_rows:
+        r.pop("_sort", None)
+
+    sector_pct = (
+        (sector_covered_mv / total_market_value * Decimal("100"))
+        if total_market_value > 0
+        else Decimal("0")
+    )
+    country_pct = (
+        (country_covered_mv / total_market_value * Decimal("100"))
+        if total_market_value > 0
+        else Decimal("0")
+    )
+    etf_lt_pct = (
+        (etf_covered_mv / total_etf_mv * Decimal("100")) if total_etf_mv > 0 else Decimal("100")
+    )
+
+    return {
+        "by_sector": _serialize_bucket(by_sector, total_market_value),
+        "by_country": _serialize_bucket(by_country, total_market_value, limit=15),
+        "by_region": _serialize_bucket(by_region, total_market_value),
+        "lookthrough_holdings": lookthrough_rows[:15],
+        "coverage": {
+            "sector_pct": _q2(min(Decimal("100"), sector_pct)),
+            "country_pct": _q2(min(Decimal("100"), country_pct)),
+            "etf_lookthrough_pct": _q2(min(Decimal("100"), etf_lt_pct)),
+            "enriched_assets": enriched_assets,
+            "total_assets": total_assets,
+        },
+    }
 
 
 def _q2(val: Decimal) -> str:
@@ -948,10 +1285,11 @@ async def build_position_detail(
 
 
 async def sync_all_market_data(db: AsyncSession, base_currency: str = "EUR") -> dict[str, Any]:
-    """Synchronize FX rates, daily asset prices, and reference benchmark indices."""
+    """Synchronize FX rates, daily asset prices, reference benchmarks, and asset metadata."""
     assets = (await db.execute(select(Asset))).scalars().all()
     currencies = {a.currency for a in assets if a.currency} | {"USD", "CAD", "GBP", "CHF"}
     fx_res = await sync_fx_rates(db, currencies, base_currency=base_currency)
     price_res = await sync_asset_prices(db, list(assets), range_str="1y")
     bench_res = await sync_benchmarks(db, range_str="2y")
-    return {"fx": fx_res, "prices": price_res, "benchmarks": bench_res}
+    meta_res = await sync_asset_metadata(db, list(assets))
+    return {"fx": fx_res, "prices": price_res, "benchmarks": bench_res, "metadata": meta_res}

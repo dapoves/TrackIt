@@ -162,6 +162,25 @@ export interface PositionDetailResponse {
   }[];
 }
 
+export interface LookthroughHoldingItem {
+  key: string;
+  symbol: string;
+  name: string;
+  direct_value: string;
+  etf_value: string;
+  total_value: string;
+  weight_pct: string;
+  sources: { etf: string; value: string }[];
+}
+
+export interface DiversificationCoverage {
+  sector_pct: string;
+  country_pct: string;
+  etf_lookthrough_pct: string;
+  enriched_assets: number;
+  total_assets: number;
+}
+
 export interface DiversificationResponse {
   base_currency: string;
   total_market_value: string;
@@ -169,6 +188,11 @@ export interface DiversificationResponse {
   by_broker: { key: string; value: string; weight_pct: string }[];
   by_currency: { key: string; value: string; weight_pct: string }[];
   by_holding: { key: string; name: string; value: string; weight_pct: string }[];
+  by_sector?: { key: string; value: string; weight_pct: string }[];
+  by_country?: { key: string; value: string; weight_pct: string }[];
+  by_region?: { key: string; value: string; weight_pct: string }[];
+  lookthrough_holdings?: LookthroughHoldingItem[];
+  coverage?: DiversificationCoverage;
 }
 
 export interface IncomeResponse {
@@ -547,6 +571,11 @@ export const api = {
       body: JSON.stringify({ merchant, category }),
     }),
   listImports: () => requestJson<ImportBatchItem[]>("/api/v1/imports"),
+  syncAssetMetadata: (force = false) =>
+    requestJson<{ updated: number; skipped: number; warnings: string[] }>(
+      `/api/v1/analytics/sync-metadata?force=${String(force)}`,
+      { method: "POST" },
+    ),
   getConnections: () => requestJson<ConnectionsResponse>("/api/v1/connections"),
   updateConnection: (
     broker: string,

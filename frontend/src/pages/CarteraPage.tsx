@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Clock, Search } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, Clock, RefreshCw, Search } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -24,12 +24,15 @@ import {
   CLASS_LABELS,
   brokerColor,
   brokerLabel,
+  countryLabel,
   deltaTone,
   formatChartAxisDate,
   formatMoney,
   formatMonthLabel,
   formatNumber,
   formatPct,
+  regionLabel,
+  sectorLabel,
 } from "../lib/format";
 
 type PosSortKey =
@@ -63,8 +66,30 @@ export function CarteraPage({
   const [brokerFilter, setBrokerFilter] = useState(initialBroker);
   const [sortKey, setSortKey] = useState<PosSortKey>("value");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [geoView, setGeoView] = useState<"region" | "country">("region");
+  const [metaMsg, setMetaMsg] = useState<string | null>(null);
 
+  const qc = useQueryClient();
   const chart = getChartTheme(theme);
+
+  const syncMetaMut = useMutation({
+    mutationFn: () => api.syncAssetMetadata(false),
+    onSuccess: (res) => {
+      setMetaMsg(
+        `Clasificación actualizada: ${res.updated} activos revisados` +
+          (res.warnings.length > 0 ? ` · ${res.warnings.length} avisos` : "") +
+          ".",
+      );
+      void qc.invalidateQueries({ queryKey: ["diversification"] });
+    },
+    onError: (err) => {
+      setMetaMsg(
+        err instanceof Error
+          ? err.message
+          : "No se pudo actualizar la clasificación de activos.",
+      );
+    },
+  });
 
   function handleSort(key: PosSortKey) {
     if (sortKey === key) {
@@ -643,6 +668,238 @@ export function CarteraPage({
               );
             })}
           </div>
+
+          {/* Deep Diversification / X-Ray (Sector, Geography, ETF Look-through) */}
+          <section className="surface-card flex flex-col gap-5 p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
+                  Radiografía de cartera
+                </h3>
+                <p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Desglose real por sector, geografía y solapes entre tus acciones y ETFs.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {divQ.data?.coverage && (
+                  <>
+                    <span className="broker-badge font-mono tabular-nums">
+                      Sectores: {formatPct(divQ.data.coverage.sector_pct, false)}
+                    </span>
+                    <span className="broker-badge font-mono tabular-nums">
+                      Países: {formatPct(divQ.data.coverage.country_pct, false)}
+                    </span>
+                  </>
+                )}
+                <button
+                  type="button"
+                  disabled={syncMetaMut.isPending}
+                  onClick={() => {
+                    setMetaMsg(null);
+                    syncMetaMut.mutate();
+                  }}
+                  className="pill-btn inline-flex items-center gap-1.5 px-3 py-1.5 disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${syncMetaMut.isPending ? "animate-spin" : ""}`}
+                  />
+                  <span>
+                    {syncMetaMut.isPending ? "Actualizando..." : "Actualizar clasificación"}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {metaMsg && (
+              <p className="rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2 text-body-sm text-light-on-surface dark:border-dark-outline-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface">
+                {metaMsg}
+              </p>
+            )}
+
+            <div className="grid gap-6 lg:grid-cols-2">
+              {/* Sectors */}
+              <div className="flex flex-col gap-3">
+                <h4 className="font-label text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                  Por sector (incl. ETFs)
+                </h4>
+                {(divQ.data?.by_sector ?? []).length === 0 && !divQ.isLoading ? (
+                  <p className="py-6 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Sin datos de sectores todavía. Pulsa «Actualizar clasificación».
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {(divQ.data?.by_sector ?? []).map((item, idx) => {
+                      const pct = Math.max(0, Math.min(100, Number(item.weight_pct)));
+                      return (
+                        <div key={item.key} className="space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-body-sm">
+                            <span className="truncate text-light-on-surface dark:text-dark-on-surface">
+                              {sectorLabel(item.key)}
+                            </span>
+                            <span className="shrink-0 font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                              {formatMoney(item.value, baseCurrency)} ·{" "}
+                              <strong className="text-light-on-surface dark:text-dark-on-surface">
+                                {formatPct(item.weight_pct, false)}
+                              </strong>
+                            </span>
+                          </div>
+                          <div className="h-2 w-full overflow-hidden rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high">
+                            <div
+                              className="h-full rounded-full transition-all duration-300"
+                              style={{
+                                width: `${pct}%`,
+                                backgroundColor:
+                                  chart.grayscaleRamp[idx % chart.grayscaleRamp.length],
+                              }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Geography (Region / Country toggle) */}
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-label text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                    Geografía
+                  </h4>
+                  <div className="inline-flex rounded-full border border-light-outline-variant bg-light-surface-container-low p-0.5 dark:border-dark-outline-variant dark:bg-dark-surface-container-high">
+                    <button
+                      type="button"
+                      onClick={() => setGeoView("region")}
+                      className={`rounded-full px-3 py-1 font-label text-[11px] transition-colors ${
+                        geoView === "region"
+                          ? "bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary"
+                          : "text-light-on-surface-variant hover:text-light-on-surface dark:text-dark-on-surface-variant dark:hover:text-dark-on-surface"
+                      }`}
+                    >
+                      Regiones
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGeoView("country")}
+                      className={`rounded-full px-3 py-1 font-label text-[11px] transition-colors ${
+                        geoView === "country"
+                          ? "bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary"
+                          : "text-light-on-surface-variant hover:text-light-on-surface dark:text-dark-on-surface-variant dark:hover:text-dark-on-surface"
+                      }`}
+                    >
+                      Países
+                    </button>
+                  </div>
+                </div>
+
+                {((geoView === "region" ? divQ.data?.by_region : divQ.data?.by_country) ?? [])
+                  .length === 0 && !divQ.isLoading ? (
+                  <p className="py-6 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Sin datos geográficos todavía.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {(
+                      (geoView === "region" ? divQ.data?.by_region : divQ.data?.by_country) ?? []
+                    )
+                      .slice(0, 11)
+                      .map((item, idx) => {
+                        const pct = Math.max(0, Math.min(100, Number(item.weight_pct)));
+                        const label =
+                          geoView === "region" ? regionLabel(item.key) : countryLabel(item.key);
+                        return (
+                          <div key={item.key} className="space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-body-sm">
+                              <span className="truncate text-light-on-surface dark:text-dark-on-surface">
+                                {label}
+                              </span>
+                              <span className="shrink-0 font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                                {formatMoney(item.value, baseCurrency)} ·{" "}
+                                <strong className="text-light-on-surface dark:text-dark-on-surface">
+                                  {formatPct(item.weight_pct, false)}
+                                </strong>
+                              </span>
+                            </div>
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high">
+                              <div
+                                className="h-full rounded-full transition-all duration-300"
+                                style={{
+                                  width: `${pct}%`,
+                                  backgroundColor:
+                                    chart.grayscaleRamp[idx % chart.grayscaleRamp.length],
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Look-through Underlying Holdings */}
+            {(divQ.data?.lookthrough_holdings ?? []).length > 0 && (
+              <div className="border-t border-light-outline-variant pt-5 dark:border-dark-outline-variant">
+                <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                  <h4 className="font-label text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                    Exposición real subyacente (Look-through)
+                  </h4>
+                  {divQ.data?.coverage && (
+                    <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      Cobertura top holdings en ETFs:{" "}
+                      <span className="font-mono tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                        {formatPct(divQ.data.coverage.etf_lookthrough_pct, false)}
+                      </span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {(divQ.data?.lookthrough_holdings ?? []).slice(0, 12).map((h) => {
+                    const hasDirect = Number(h.direct_value) > 0;
+                    const hasEtf = Number(h.etf_value) > 0;
+                    const isOverlap = hasDirect && hasEtf;
+                    const sourceNames = h.sources.slice(0, 3).map((s) => s.etf).join(", ");
+                    return (
+                      <div
+                        key={h.key}
+                        className="surface-subtle flex items-start justify-between gap-3 p-3 text-body-sm"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate font-medium text-light-on-surface dark:text-dark-on-surface">
+                              {h.name}
+                            </span>
+                            {isOverlap && (
+                              <span className="rounded-full border border-light-outline bg-light-surface-container-high px-1.5 py-0.5 font-label text-[10px] text-light-on-surface dark:border-dark-outline dark:bg-dark-surface-container-highest dark:text-dark-on-surface">
+                                Solape
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 truncate text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            {isOverlap
+                              ? `Directa ${formatMoney(h.direct_value, baseCurrency)} · ETFs ${formatMoney(h.etf_value, baseCurrency)}${sourceNames ? ` (${sourceNames})` : ""}`
+                              : hasEtf
+                                ? `Vía ETF${sourceNames ? `: ${sourceNames}` : ""}`
+                                : h.symbol}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right font-mono tabular-nums">
+                          <p className="text-mono-sm font-medium text-light-on-surface dark:text-dark-on-surface">
+                            {formatPct(h.weight_pct, false)}
+                          </p>
+                          <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            {formatMoney(h.total_value, baseCurrency)}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
 
           {/* Monthly Dividends & Interest */}
           <div className="surface-card p-6">

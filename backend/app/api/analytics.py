@@ -3,22 +3,26 @@ from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import BetaUser
+from app.core.security import check_rate_limit
 from app.db.session import get_db
+from app.models.asset import Asset
 from app.services.analytics import (
     _compute_cash_ledger,
     build_portfolio_history,
     build_position_detail,
     build_reconciliation,
     compute_daily_changes,
+    compute_deep_diversification,
     run_portfolio_engine,
     serialize_overview,
     serialize_positions,
     sync_all_market_data,
 )
-from app.services.market_data import load_fx_lookup
+from app.services.market_data import load_fx_lookup, sync_asset_metadata
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
@@ -182,11 +186,26 @@ async def get_diversification(
     base_currency: Annotated[str, Query()] = "EUR",
 ) -> dict[str, Any]:
     res, _, _ = await run_portfolio_engine(db, base_currency=base_currency, owner_id=user.id)
+    asset_rows = (await db.execute(select(Asset))).scalars().all()
+    assets_by_id = {str(a.id): a for a in asset_rows}
+    deep = compute_deep_diversification(res.positions, assets_by_id, res.total_market_value)
     return {
         "base_currency": res.base_currency,
         "total_market_value": str(res.total_market_value.quantize(Decimal("0.01"))),
         **res.diversification,
+        **deep,
     }
+
+
+@router.post("/sync-metadata")
+async def trigger_metadata_sync(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: BetaUser,
+    force: Annotated[bool, Query()] = False,
+) -> dict[str, Any]:
+    check_rate_limit(f"meta-sync:{user.id or 'local'}", limit=5, window_sec=60.0)
+    assets = (await db.execute(select(Asset))).scalars().all()
+    return await sync_asset_metadata(db, list(assets), force=force)
 
 
 @router.get("/reconciliation")

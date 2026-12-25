@@ -11,13 +11,16 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.asset import Asset
 from app.services.analytics import (
     _compute_cash_ledger,
     build_position_detail,
     build_reconciliation,
     compute_daily_changes,
+    compute_deep_diversification,
     run_portfolio_engine,
     serialize_overview,
     serialize_positions,
@@ -101,7 +104,9 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "get_diversification",
         "description": (
-            "Return portfolio weights by asset class, broker, currency, and top 15 holdings."
+            "Return portfolio weights by asset class, broker, currency, top 15 holdings, "
+            "sector (with ETF look-through), country, region, and merged underlying ETF+direct "
+            "exposure with coverage percentages."
         ),
         "inputSchema": {
             "type": "object",
@@ -387,10 +392,14 @@ async def execute_portfolio_tool(
         res, _, _ = await run_portfolio_engine(
             db, base_currency=base_currency, owner_id=owner_id
         )
+        asset_rows = (await db.execute(select(Asset))).scalars().all()
+        assets_by_id = {str(a.id): a for a in asset_rows}
+        deep = compute_deep_diversification(res.positions, assets_by_id, res.total_market_value)
         return {
             "base_currency": base_currency,
             "total_market_value": str(res.total_market_value.quantize(Decimal("0.01"))),
             **res.diversification,
+            **deep,
         }
 
     if name == "get_savings_summary":

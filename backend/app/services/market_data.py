@@ -33,6 +33,35 @@ YAHOO_HEADERS = {
     "Accept": "application/json",
 }
 
+YAHOO_PROFILE_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "*/*",
+}
+
+YAHOO_SECTOR_MAP: dict[str, str] = {
+    "technology": "Technology",
+    "financial_services": "Financial Services",
+    "financial services": "Financial Services",
+    "healthcare": "Healthcare",
+    "consumer_cyclical": "Consumer Cyclical",
+    "consumer cyclical": "Consumer Cyclical",
+    "industrials": "Industrials",
+    "communication_services": "Communication Services",
+    "communication services": "Communication Services",
+    "consumer_defensive": "Consumer Defensive",
+    "consumer defensive": "Consumer Defensive",
+    "energy": "Energy",
+    "basic_materials": "Basic Materials",
+    "basic materials": "Basic Materials",
+    "utilities": "Utilities",
+    "realestate": "Real Estate",
+    "real_estate": "Real Estate",
+    "real estate": "Real Estate",
+}
+
 EXCHANGE_SUFFIX: dict[str, str] = {
     "TSE": ".TO",
     "TSX": ".TO",
@@ -406,6 +435,196 @@ async def sync_benchmarks(
         await db.commit()
 
     return {"benchmarks_synced": synced, "rows_upserted": len(rows), "warnings": warnings}
+
+
+async def _fetch_yahoo_crumb(client: httpx.AsyncClient) -> str:
+    """Obtain Yahoo Finance session cookie and crumb (requires Accept: */*)."""
+    await client.get("https://fc.yahoo.com")
+    resp = await client.get("https://query1.finance.yahoo.com/v1/test/getcrumb")
+    resp.raise_for_status()
+    crumb = resp.text.strip()
+    if not crumb:
+        raise ValueError("Yahoo Finance returned an empty crumb.")
+    return crumb
+
+
+def normalize_yahoo_sector(raw_sector: str | None) -> str | None:
+    """Normalize Yahoo snake_case or title-case sector names to canonical keys."""
+    if not raw_sector:
+        return None
+    cleaned = raw_sector.strip()
+    if not cleaned:
+        return None
+    return YAHOO_SECTOR_MAP.get(cleaned.lower(), cleaned)
+
+
+async def sync_asset_metadata(
+    db: AsyncSession,
+    assets: list[Asset],
+    *,
+    force: bool = False,
+    stale_days: int = 30,
+) -> dict[str, Any]:
+    """Fetch and cache sector, industry, country, and ETF look-through weights from Yahoo."""
+    now = datetime.now(UTC)
+    stale_cutoff = now - timedelta(days=stale_days)
+
+    updated = 0
+    skipped = 0
+    warnings: list[str] = []
+    to_fetch: list[Asset] = []
+
+    for asset in assets:
+        if asset.asset_class == "CASH":
+            skipped += 1
+            continue
+
+        updated_at = asset.metadata_updated_at
+        if updated_at is not None and updated_at.tzinfo is None:
+            updated_at = updated_at.replace(tzinfo=UTC)
+        if not force and updated_at is not None and updated_at >= stale_cutoff:
+            skipped += 1
+            continue
+
+        if asset.asset_class == "CRYPTO":
+            asset.sector = "Crypto"
+            asset.country = "Global"
+            asset.metadata_updated_at = now
+            updated += 1
+            continue
+
+        if not asset.market_symbol:
+            skipped += 1
+            continue
+
+        to_fetch.append(asset)
+
+    if to_fetch:
+        sem = asyncio.Semaphore(4)
+        async with httpx.AsyncClient(
+            timeout=15.0,
+            headers=YAHOO_PROFILE_HEADERS,
+            follow_redirects=True,
+        ) as client:
+            try:
+                crumb = await _fetch_yahoo_crumb(client)
+            except Exception as exc:
+                warnings.append(f"Yahoo crumb fetch failed: {exc}")
+                if updated:
+                    await db.commit()
+                return {"updated": updated, "skipped": skipped, "warnings": warnings}
+
+            async def _fetch_one(asset: Asset) -> tuple[Asset, dict[str, Any] | None, str | None]:
+                sym = asset.market_symbol or ""
+                async with sem:
+                    try:
+                        resp = await client.get(
+                            f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{sym}",
+                            params={
+                                "modules": "assetProfile,topHoldings,fundProfile",
+                                "crumb": crumb,
+                            },
+                        )
+                        if resp.status_code == 404:
+                            return asset, None, None
+                        resp.raise_for_status()
+                        results = resp.json().get("quoteSummary", {}).get("result") or []
+                        return asset, (results[0] if results else None), None
+                    except Exception as exc:
+                        return asset, None, f"{sym}: {exc}"
+
+            fetched = await asyncio.gather(*(_fetch_one(a) for a in to_fetch))
+
+        for asset, data, err in fetched:
+            if err:
+                warnings.append(err)
+                continue
+
+            if not data:
+                # Classify physical commodity ETCs if Yahoo has no profile module
+                upper_name = (asset.name or "").upper()
+                if any(tok in upper_name for tok in ("PHYSICAL", "SILVER", "GOLD", "ETC")):
+                    asset.sector = "Commodities"
+                    asset.country = "Global"
+                    asset.metadata_updated_at = now
+                    updated += 1
+                else:
+                    skipped += 1
+                continue
+
+            ap = data.get("assetProfile") or {}
+            fp = data.get("fundProfile") or {}
+            th = data.get("topHoldings") or {}
+
+            sector = normalize_yahoo_sector(ap.get("sector"))
+            industry = str(ap["industry"]).strip()[:120] if ap.get("industry") else None
+            country = str(ap["country"]).strip()[:64] if ap.get("country") else None
+            family = str(fp["family"]).strip()[:120] if fp.get("family") else None
+
+            sector_weights: dict[str, float] = {}
+            for entry in th.get("sectorWeightings") or []:
+                if not isinstance(entry, dict):
+                    continue
+                for raw_key, val_obj in entry.items():
+                    raw_val = val_obj.get("raw") if isinstance(val_obj, dict) else None
+                    if raw_val is None:
+                        continue
+                    try:
+                        w = float(raw_val)
+                    except (TypeError, ValueError):
+                        continue
+                    if w > 0:
+                        canon = normalize_yahoo_sector(raw_key) or raw_key
+                        sector_weights[canon] = round(sector_weights.get(canon, 0.0) + w, 6)
+
+            top_holdings: list[dict[str, Any]] = []
+            for h in th.get("holdings") or []:
+                if not isinstance(h, dict):
+                    continue
+                pct_obj = h.get("holdingPercent")
+                raw_pct = pct_obj.get("raw") if isinstance(pct_obj, dict) else None
+                if raw_pct is None:
+                    continue
+                try:
+                    w = float(raw_pct)
+                except (TypeError, ValueError):
+                    continue
+                if w <= 0:
+                    continue
+                top_holdings.append(
+                    {
+                        "symbol": str(h.get("symbol") or "").strip(),
+                        "name": str(h.get("holdingName") or h.get("symbol") or "").strip(),
+                        "weight": round(w, 6),
+                    }
+                )
+
+            if sector:
+                asset.sector = sector
+            if industry:
+                asset.industry = industry
+            if country:
+                asset.country = country
+            if family:
+                asset.fund_family = family
+            if sector_weights:
+                asset.sector_weights = sector_weights
+            if top_holdings:
+                asset.top_holdings = top_holdings
+
+            if not (sector or country or sector_weights or top_holdings):
+                upper_name = (asset.name or "").upper()
+                if any(tok in upper_name for tok in ("PHYSICAL", "SILVER", "GOLD", "ETC")):
+                    asset.sector = "Commodities"
+                    asset.country = "Global"
+
+            asset.metadata_updated_at = now
+            updated += 1
+
+    if updated:
+        await db.commit()
+
+    return {"updated": updated, "skipped": skipped, "warnings": warnings[:25]}
 
 
 async def load_fx_lookup(db: AsyncSession) -> dict[tuple[str, str], list[tuple[date, Decimal]]]:

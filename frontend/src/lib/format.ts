@@ -270,3 +270,85 @@ export function deltaBadgeTone(value: string | number | null | undefined): strin
   }
   return "bg-light-surface-container-low text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant";
 }
+
+export const SECTOR_LABELS: Record<string, string> = {
+  Technology: "Tecnología",
+  "Financial Services": "Financiero",
+  Healthcare: "Salud",
+  "Consumer Cyclical": "Consumo discrecional",
+  Industrials: "Industria",
+  "Communication Services": "Comunicaciones",
+  "Consumer Defensive": "Consumo básico",
+  Energy: "Energía",
+  "Basic Materials": "Materiales básicos",
+  Utilities: "Utilities",
+  "Real Estate": "Inmobiliario",
+  Crypto: "Cripto",
+  Commodities: "Materias primas",
+  Unclassified: "Sin clasificar",
+};
+
+export const REGION_LABELS: Record<string, string> = {
+  "North America": "Norteamérica",
+  Europe: "Europa",
+  "Asia-Pacific": "Asia-Pacífico",
+  "Emerging Markets": "Emergentes",
+  "Global / Crypto": "Global / Cripto",
+  "Global / ETF": "Global (ETF)",
+  Other: "Otras regiones",
+  Unclassified: "Sin clasificar",
+};
+
+export const COUNTRY_LABELS: Record<string, string> = {
+  "United States": "Estados Unidos",
+  Canada: "Canadá",
+  Spain: "España",
+  Netherlands: "Países Bajos",
+  France: "Francia",
+  Germany: "Alemania",
+  "United Kingdom": "Reino Unido",
+  Ireland: "Irlanda",
+  Switzerland: "Suiza",
+  Denmark: "Dinamarca",
+  Italy: "Italia",
+  Sweden: "Suecia",
+  Belgium: "Bélgica",
+  Finland: "Finlandia",
+  Norway: "Noruega",
+  Austria: "Austria",
+  Portugal: "Portugal",
+  Luxembourg: "Luxemburgo",
+  Poland: "Polonia",
+  Japan: "Japón",
+  Australia: "Australia",
+  Singapore: "Singapur",
+  "Hong Kong": "Hong Kong",
+  "South Korea": "Corea del Sur",
+  Taiwan: "Taiwán",
+  "New Zealand": "Nueva Zelanda",
+  Israel: "Israel",
+  China: "China",
+  India: "India",
+  Brazil: "Brasil",
+  Mexico: "México",
+  "South Africa": "Sudáfrica",
+  "Cayman Islands": "Islas Caimán",
+  Bermuda: "Bermudas",
+  Indonesia: "Indonesia",
+  "Saudi Arabia": "Arabia Saudí",
+  Global: "Global",
+  "Global / ETF": "Global (ETF)",
+  Unclassified: "Sin clasificar",
+};
+
+export function sectorLabel(key: string): string {
+  return SECTOR_LABELS[key] ?? key;
+}
+
+export function regionLabel(key: string): string {
+  return REGION_LABELS[key] ?? key;
+}
+
+export function countryLabel(key: string): string {
+  return COUNTRY_LABELS[key] ?? key;
+}
