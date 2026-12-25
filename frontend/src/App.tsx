@@ -9,11 +9,26 @@ import { api, setAuthTokenGetter, type PreferencesResponse } from "./lib/api";
 import { supabase } from "./lib/supabase";
 import { AhorroPage } from "./pages/AhorroPage";
 import { AjustesPage } from "./pages/AjustesPage";
-import { AuthPage, InviteGate } from "./pages/AuthPage";
+import { AuthPage, InviteGate, ResetPasswordPage } from "./pages/AuthPage";
 import { CarteraPage } from "./pages/CarteraPage";
 import { CopilotoPage } from "./pages/CopilotoPage";
 import { ImpuestosPage } from "./pages/ImpuestosPage";
 import { InicioPage } from "./pages/InicioPage";
+
+function isRecoveryUrl(): boolean {
+  return (
+    window.location.pathname === "/reset-password" ||
+    window.location.hash.includes("type=recovery")
+  );
+}
+
+function extractUrlAuthError(): string | null {
+  const hash = window.location.hash.replace(/^#/, "");
+  const hashParams = new URLSearchParams(hash);
+  const queryParams = new URLSearchParams(window.location.search);
+  const raw = hashParams.get("error_description") ?? queryParams.get("error_description");
+  return raw ? raw.replace(/\+/g, " ") : null;
+}
 
 export default function App() {
   const qc = useQueryClient();
@@ -23,6 +38,8 @@ export default function App() {
   const [carteraBrokerFilter, setCarteraBrokerFilter] = useState<string>("");
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(!supabase);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(isRecoveryUrl);
+  const [recoveryUrlError, setRecoveryUrlError] = useState<string | null>(extractUrlAuthError);
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     const saved = localStorage.getItem("trackit-theme");
     return saved === "light" ? "light" : "dark";
@@ -44,7 +61,11 @@ export default function App() {
       setSession(data.session ?? null);
       setAuthReady(true);
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setIsPasswordRecovery(true);
+        setRecoveryUrlError(null);
+      }
       setSession(nextSession);
       void qc.invalidateQueries();
     });
@@ -126,6 +147,29 @@ export default function App() {
     );
   }
 
+  if (authReady && isPasswordRecovery) {
+    return (
+      <ResetPasswordPage
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
+        hasSession={Boolean(session)}
+        urlError={recoveryUrlError}
+        onComplete={() => {
+          window.history.replaceState({}, "", "/");
+          setIsPasswordRecovery(false);
+          setRecoveryUrlError(null);
+          void qc.invalidateQueries();
+        }}
+        onCancel={async () => {
+          window.history.replaceState({}, "", "/");
+          setIsPasswordRecovery(false);
+          setRecoveryUrlError(null);
+          await handleSignOut();
+        }}
+      />
+    );
+  }
+
   if (authRequired && !session) {
     return (
       <AuthPage
@@ -173,6 +217,8 @@ export default function App() {
           defaultBenchmark=""
           theme={theme}
           onSelectBroker={handleSelectBrokerFromHome}
+          onNavigateSavings={() => setActivePage("ahorro")}
+          onOpenImport={() => setImportOpen(true)}
         />
       )}
       {activePage === "ahorro" && <AhorroPage baseCurrency={prefs.base_currency} theme={theme} />}
