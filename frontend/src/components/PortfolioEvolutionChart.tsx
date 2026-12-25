@@ -62,18 +62,20 @@ export function PortfolioEvolutionChart({
   const [selectedAccounts, setSelectedAccounts] = useState<string[]>([]);
   const [benchmark, setBenchmark] = useState<string>(defaultBenchmark);
 
+  const isTotalMode = mode === "total";
+  const activeBenchmark = isTotalMode ? "" : benchmark;
+  const comparingBenchmark = Boolean(activeBenchmark);
+
   const chart = getChartTheme(theme);
 
   const historyQ = useQuery({
-    queryKey: ["history", period, baseCurrency, benchmark || "none"],
-    queryFn: () => api.getHistory(period, baseCurrency, benchmark || null),
+    queryKey: ["history", period, baseCurrency, activeBenchmark || "none"],
+    queryFn: () => api.getHistory(period, baseCurrency, activeBenchmark || null),
   });
 
   const brokers = historyQ.data?.brokers ?? [];
   const showAll = selectedAccounts.length === 0;
-  const comparingBenchmark = Boolean(benchmark);
   const hasInvestments = Boolean(historyQ.data?.has_investments);
-  const isTotalMode = mode === "total";
 
   const chartData = useMemo(() => {
     const pts = historyQ.data?.series ?? [];
@@ -246,7 +248,29 @@ export function PortfolioEvolutionChart({
                   ? "—"
                   : formatMoney(computedValue, baseCurrency)}
               </h1>
-              {showAll && dailyChangeBase !== undefined && dailyChangePct !== undefined && (
+              {!isTotalMode &&
+                showAll &&
+                dailyChangeBase !== undefined &&
+                dailyChangePct !== undefined && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-label text-label-md tabular-nums ${deltaBadgeTone(dailyChangeBase)}`}
+                  >
+                    {Number(dailyChangeBase) >= 0 ? (
+                      <TrendingUp className="h-3.5 w-3.5" />
+                    ) : (
+                      <TrendingDown className="h-3.5 w-3.5" />
+                    )}
+                    {formatMoney(dailyChangeBase, baseCurrency, true)} ({formatPct(dailyChangePct)}) hoy
+                  </span>
+                )}
+            </div>
+          )}
+
+          {isTotalMode &&
+            showAll &&
+            dailyChangeBase !== undefined &&
+            dailyChangePct !== undefined && (
+              <div className="mt-0.5">
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-label text-label-md tabular-nums ${deltaBadgeTone(dailyChangeBase)}`}
                 >
@@ -257,9 +281,8 @@ export function PortfolioEvolutionChart({
                   )}
                   {formatMoney(dailyChangeBase, baseCurrency, true)} ({formatPct(dailyChangePct)}) hoy
                 </span>
-              )}
-            </div>
-          )}
+              </div>
+            )}
 
           {comparingBenchmark && lastPt && (
             <p className="text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
@@ -274,7 +297,7 @@ export function PortfolioEvolutionChart({
             </p>
           )}
 
-          {!comparingBenchmark && periodSummary && (
+          {!isTotalMode && !comparingBenchmark && periodSummary && (
             <p className={`text-body-sm tabular-nums ${deltaTone(periodSummary.delta)}`}>
               {formatMoney(periodSummary.delta, baseCurrency, true)}
               {periodSummary.pct !== null ? ` (${formatPct(periodSummary.pct)})` : ""}
@@ -305,19 +328,21 @@ export function PortfolioEvolutionChart({
             ))}
           </div>
 
-          <select
-            value={benchmark}
-            onChange={(e) => setBenchmark(e.target.value)}
-            aria-label="Índice de referencia"
-            className="rounded-full border border-light-outline-variant bg-light-surface-container-low px-3.5 py-1.5 font-label text-label-md text-light-on-surface outline-none transition-colors duration-state-change focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface dark:focus:ring-dark-primary"
-          >
-            <option value="">Sin comparar</option>
-            {(historyQ.data?.benchmarks_available ?? []).map((b) => (
-              <option key={b.symbol} value={b.symbol}>
-                vs. {b.name}
-              </option>
-            ))}
-          </select>
+          {!isTotalMode && (
+            <select
+              value={benchmark}
+              onChange={(e) => setBenchmark(e.target.value)}
+              aria-label="Índice de referencia"
+              className="rounded-full border border-light-outline-variant bg-light-surface-container-low px-3.5 py-1.5 font-label text-label-md text-light-on-surface outline-none transition-colors duration-state-change focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface dark:focus:ring-dark-primary"
+            >
+              <option value="">Sin comparar</option>
+              {(historyQ.data?.benchmarks_available ?? []).map((b) => (
+                <option key={b.symbol} value={b.symbol}>
+                  vs. {b.name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
 
