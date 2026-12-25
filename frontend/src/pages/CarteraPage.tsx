@@ -681,16 +681,6 @@ export function CarteraPage({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {divQ.data?.coverage && (
-                  <>
-                    <span className="broker-badge font-mono tabular-nums">
-                      Sectores: {formatPct(divQ.data.coverage.sector_pct, false)}
-                    </span>
-                    <span className="broker-badge font-mono tabular-nums">
-                      Países: {formatPct(divQ.data.coverage.country_pct, false)}
-                    </span>
-                  </>
-                )}
                 <button
                   type="button"
                   disabled={syncMetaMut.isPending}
@@ -845,14 +835,6 @@ export function CarteraPage({
                   <h4 className="font-label text-label-lg text-light-on-surface dark:text-dark-on-surface">
                     Exposición real subyacente (Look-through)
                   </h4>
-                  {divQ.data?.coverage && (
-                    <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                      Cobertura top holdings en ETFs:{" "}
-                      <span className="font-mono tabular-nums text-light-on-surface dark:text-dark-on-surface">
-                        {formatPct(divQ.data.coverage.etf_lookthrough_pct, false)}
-                      </span>
-                    </span>
-                  )}
                 </div>
 
                 <div className="grid gap-2.5 sm:grid-cols-2">
