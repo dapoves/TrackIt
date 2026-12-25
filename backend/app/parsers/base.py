@@ -109,8 +109,13 @@ class ParsedTransaction(BaseModel):
         cleaned = value.strip().upper()
         return cleaned or None
 
-    def compute_fingerprint(self, broker: BrokerType) -> str:
-        """Compute a deterministic SHA-256 fingerprint for idempotent imports."""
+    def compute_fingerprint(self, broker: BrokerType, occurrence_index: int = 0) -> str:
+        """Compute a deterministic SHA-256 fingerprint for idempotent imports.
+
+        When `external_id` is absent and a statement has multiple identical fills in the
+        same second, passing `occurrence_index` (0, 1, 2, ...) keeps every legitimate row.
+        `occurrence_index=0` omits the field so existing ledger hashes stay identical.
+        """
         if self.external_id:
             payload: dict[str, Any] = {
                 "broker": broker.value,
@@ -130,6 +135,8 @@ class ParsedTransaction(BaseModel):
                 "tax_withheld": _normalize_decimal(self.tax_withheld),
                 "currency": self.currency,
             }
+            if occurrence_index > 0:
+                payload["occurrence"] = occurrence_index
 
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()

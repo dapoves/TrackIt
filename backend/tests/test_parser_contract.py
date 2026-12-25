@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 
 from app.parsers.base import AssetClass, BrokerType, ParsedTransaction, TransactionType
+from app.services.importer import compute_batch_fingerprints
 
 
 def test_parsed_transaction_coerces_naive_datetime_to_utc() -> None:
@@ -70,3 +71,28 @@ def test_fingerprint_changes_when_amount_or_broker_differs() -> None:
 
     assert fp_a != fp_b
     assert fp_a != fp_other_broker
+
+
+def test_occurrence_index_preserves_identical_same_second_fills_and_is_backcompat() -> None:
+    fill = ParsedTransaction(
+        executed_at=datetime(2026, 6, 1, 10, 0, 0, tzinfo=UTC),
+        tx_type=TransactionType.BUY,
+        asset_class=AssetClass.STOCK,
+        isin="US0378331005",
+        ticker="AAPL",
+        quantity=Decimal("1"),
+        unit_price=Decimal("200"),
+        gross_amount=Decimal("200"),
+        currency="USD",
+    )
+    fps = compute_batch_fingerprints(BrokerType.INTERACTIVE_BROKERS, [fill, fill.model_copy()])
+    assert len(fps) == 2
+    assert fps[0] == fill.compute_fingerprint(BrokerType.INTERACTIVE_BROKERS)
+    assert fps[0] != fps[1]
+    # Re-importing the exact same statement yields identical hashes (idempotent)
+    assert compute_batch_fingerprints(BrokerType.INTERACTIVE_BROKERS, [fill, fill]) == fps
+
+    # Rows with the same external_id still collapse as duplicates
+    ext_tx = fill.model_copy(update={"external_id": "EXT-123"})
+    ext_fps = compute_batch_fingerprints(BrokerType.TRADING_212, [ext_tx, ext_tx.model_copy()])
+    assert ext_fps[0] == ext_fps[1]

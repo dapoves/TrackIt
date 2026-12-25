@@ -231,6 +231,29 @@ async def _load_cross_broker_crypto_refs(
     return [(r[0], r[1], r[2], r[3]) for r in rows if r[0]]
 
 
+def compute_batch_fingerprints(
+    broker: BrokerType, txs: list[ParsedTransaction]
+) -> list[str]:
+    """Assign deterministic occurrence-aware fingerprints for a parsed statement.
+
+    Rows with `external_id` hash strictly by ID (duplicate IDs collapse). Rows without
+    `external_id` increment `occurrence_index` per identical base signature so legitimate
+    same-second fills are preserved while keeping `occurrence_index=0` backwards-compatible
+    with existing ledger rows and re-imports 100% idempotent.
+    """
+    counts: Counter[str] = Counter()
+    fps: list[str] = []
+    for tx in txs:
+        base_fp = tx.compute_fingerprint(broker, occurrence_index=0)
+        if tx.external_id:
+            fps.append(base_fp)
+            continue
+        occ = counts[base_fp]
+        counts[base_fp] += 1
+        fps.append(base_fp if occ == 0 else tx.compute_fingerprint(broker, occurrence_index=occ))
+    return fps
+
+
 async def preview_statement(
     db: AsyncSession,
     filename: str,
@@ -274,9 +297,9 @@ async def preview_statement(
     dup_count = 0
     banking_count = 0
     type_counts: Counter[str] = Counter()
+    batch_fps = compute_batch_fingerprints(parsed.broker, parsed.transactions)
 
-    for tx in parsed.transactions:
-        fp = tx.compute_fingerprint(parsed.broker)
+    for tx, fp in zip(parsed.transactions, batch_fps, strict=True):
         type_counts[tx.tx_type.value] += 1
         if tx.is_banking_activity:
             banking_count += 1
@@ -361,8 +384,9 @@ async def commit_statement(
     duplicates = 0
     skipped = parsed.skipped_rows
     seen_in_file: set[str] = set()
+    batch_fps = compute_batch_fingerprints(parsed.broker, parsed.transactions)
 
-    for idx, tx in enumerate(parsed.transactions):
+    for idx, (tx, fp) in enumerate(zip(parsed.transactions, batch_fps, strict=True)):
         if idx in overlap_set:
             skipped += 1
             continue
@@ -370,7 +394,6 @@ async def commit_statement(
             skipped += 1
             continue
 
-        fp = tx.compute_fingerprint(parsed.broker)
         if fp in existing_fps or fp in seen_in_file:
             duplicates += 1
             continue
