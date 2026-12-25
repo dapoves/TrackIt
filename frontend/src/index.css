@@ -1,0 +1,72 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  body {
+    @apply bg-light-surface-container text-light-on-surface font-body antialiased transition-colors duration-state-change selection:bg-light-primary selection:text-light-on-primary dark:bg-dark-surface dark:text-dark-on-surface dark:selection:bg-dark-primary dark:selection:text-dark-on-primary;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    @apply outline-none ring-2 ring-light-primary ring-offset-2 ring-offset-light-surface-container dark:ring-dark-primary dark:ring-offset-dark-surface;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Nothing-inspired flat matte borderless widget cards */
+.surface-card {
+  @apply rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container;
+}
+
+.surface-card-interactive {
+  @apply rounded-2xl bg-light-surface-container-lowest transition-colors duration-state-change hover:bg-light-surface dark:bg-dark-surface-container dark:hover:bg-dark-surface-container-high;
+}
+
+.surface-subtle {
+  @apply rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high;
+}
+
+/* Pills & modular controls */
+.pill-btn {
+  @apply rounded-full bg-light-surface-container-low px-3.5 py-1.5 text-label-md font-label text-light-on-surface-variant transition-colors duration-state-change hover:text-light-on-surface dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant dark:hover:text-dark-on-surface;
+}
+
+.pill-btn-active {
+  @apply rounded-full bg-light-primary px-3.5 py-1.5 text-label-md font-label text-light-on-primary transition-colors duration-state-change dark:bg-dark-primary dark:text-dark-on-primary;
+}
+
+.control-pill {
+  @apply rounded-full border-0 bg-light-surface-container-lowest px-4 py-2 text-label-md font-label text-light-on-surface outline-none transition-colors duration-state-change focus:ring-2 focus:ring-light-primary dark:bg-dark-surface-container dark:text-dark-on-surface dark:focus:ring-dark-primary;
+}
+
+.control-pill-elevated {
+  @apply rounded-full border-0 bg-light-surface-container-low px-3.5 py-1.5 text-label-md font-label text-light-on-surface outline-none transition-colors duration-state-change focus:ring-2 focus:ring-light-primary dark:bg-dark-surface-container-high dark:text-dark-on-surface dark:focus:ring-dark-primary;
+}
+
+.broker-badge {
+  @apply inline-flex items-center rounded-full bg-light-surface-container-low px-2 py-0.5 font-mono text-mono-sm text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant;
+}
+
+.primary-btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-full bg-light-primary px-4 py-2 text-label-lg font-label text-light-on-primary transition-opacity duration-state-change hover:opacity-90 disabled:opacity-50 dark:bg-dark-primary dark:text-dark-on-primary;
+}

@@ -1,0 +1,211 @@
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Session } from "@supabase/supabase-js";
+import { Loader2 } from "lucide-react";
+import { AssetDetailDrawer } from "./components/AssetDetailDrawer";
+import { ImportModal } from "./components/ImportModal";
+import { Layout, type AppPage } from "./components/Layout";
+import { api, setAuthTokenGetter, type PreferencesResponse } from "./lib/api";
+import { supabase } from "./lib/supabase";
+import { AhorroPage } from "./pages/AhorroPage";
+import { AjustesPage } from "./pages/AjustesPage";
+import { AuthPage, InviteGate } from "./pages/AuthPage";
+import { CarteraPage } from "./pages/CarteraPage";
+import { CopilotoPage } from "./pages/CopilotoPage";
+import { ImpuestosPage } from "./pages/ImpuestosPage";
+import { InicioPage } from "./pages/InicioPage";
+
+export default function App() {
+  const qc = useQueryClient();
+  const [activePage, setActivePage] = useState<AppPage>("inicio");
+  const [importOpen, setImportOpen] = useState(false);
+  const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
+  const [carteraBrokerFilter, setCarteraBrokerFilter] = useState<string>("");
+  const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(!supabase);
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    const saved = localStorage.getItem("trackit-theme");
+    return saved === "light" ? "light" : "dark";
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === "dark") {
+      root.classList.add("dark");
+    } else {
+      root.classList.remove("dark");
+    }
+    localStorage.setItem("trackit-theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session ?? null);
+      setAuthReady(true);
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      void qc.invalidateQueries();
+    });
+    return () => {
+      sub.subscription.unsubscribe();
+    };
+  }, [qc]);
+
+  useEffect(() => {
+    setAuthTokenGetter(() => session?.access_token ?? null);
+    return () => setAuthTokenGetter(null);
+  }, [session]);
+
+  const authConfigQ = useQuery({
+    queryKey: ["auth-config"],
+    queryFn: api.getAuthConfig,
+    staleTime: 300_000,
+  });
+
+  const authRequired = authConfigQ.data?.auth_required ?? false;
+  const inviteRequired = authConfigQ.data?.beta_invite_required ?? true;
+  const canQueryMe = authReady && authConfigQ.isSuccess && (!authRequired || Boolean(session));
+
+  const meQ = useQuery({
+    queryKey: ["auth-me", session?.user?.id ?? "local"],
+    queryFn: api.getAuthMe,
+    enabled: canQueryMe,
+    staleTime: 60_000,
+  });
+
+  const appUnlocked =
+    authReady &&
+    authConfigQ.isSuccess &&
+    (!authRequired || (Boolean(session) && meQ.isSuccess && !meQ.data.needs_invite));
+
+  const prefsQ = useQuery({
+    queryKey: ["preferences", session?.user?.id ?? "local"],
+    queryFn: api.getPreferences,
+    enabled: appUnlocked,
+    staleTime: 60_000,
+  });
+
+  const prefs: PreferencesResponse = prefsQ.data ?? {
+    base_currency: "EUR",
+    default_benchmark: "^GSPC",
+    theme,
+  };
+
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [activePage]);
+
+  async function handleSavePrefs(patch: Partial<PreferencesResponse>) {
+    await api.updatePreferences(patch);
+    await qc.invalidateQueries({ queryKey: ["preferences"] });
+    await qc.invalidateQueries({ queryKey: ["overview"] });
+    await qc.invalidateQueries({ queryKey: ["positions"] });
+    await qc.invalidateQueries({ queryKey: ["history"] });
+  }
+
+  async function handleSignOut() {
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    qc.clear();
+    setActivePage("inicio");
+  }
+
+  function handleSelectBrokerFromHome(broker: string) {
+    setCarteraBrokerFilter(broker);
+    setActivePage("cartera");
+  }
+
+  if (!authReady || authConfigQ.isLoading || (authRequired && session && meQ.isLoading)) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-light-surface-container text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+        <Loader2 className="h-6 w-6 animate-spin text-light-on-surface-variant dark:text-dark-on-surface-variant" />
+      </div>
+    );
+  }
+
+  if (authRequired && !session) {
+    return (
+      <AuthPage
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
+        inviteRequired={inviteRequired}
+      />
+    );
+  }
+
+  if (authRequired && meQ.data?.needs_invite) {
+    return (
+      <InviteGate
+        email={meQ.data.email}
+        onRedeemed={async () => {
+          await qc.invalidateQueries({ queryKey: ["auth-me"] });
+          await qc.invalidateQueries();
+        }}
+        onSignOut={handleSignOut}
+      />
+    );
+  }
+
+  const me = meQ.data;
+
+  return (
+    <Layout
+      activePage={activePage}
+      onNavigate={(p) => {
+        if (p !== "cartera") setCarteraBrokerFilter("");
+        setActivePage(p);
+      }}
+      onOpenImport={() => setImportOpen(true)}
+      theme={theme}
+      baseCurrency={prefs.base_currency}
+      userDisplayName={me?.display_name}
+      userEmail={me?.email}
+      userRole={me?.role}
+      onSignOut={authRequired && session ? () => void handleSignOut() : undefined}
+      onToggleTheme={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
+    >
+      {activePage === "inicio" && (
+        <InicioPage
+          baseCurrency={prefs.base_currency}
+          defaultBenchmark=""
+          theme={theme}
+          onSelectBroker={handleSelectBrokerFromHome}
+        />
+      )}
+      {activePage === "ahorro" && <AhorroPage baseCurrency={prefs.base_currency} theme={theme} />}
+      {activePage === "cartera" && (
+        <CarteraPage
+          key={carteraBrokerFilter || "all"}
+          baseCurrency={prefs.base_currency}
+          theme={theme}
+          initialBroker={carteraBrokerFilter}
+          onOpenAsset={setSelectedAssetId}
+        />
+      )}
+      {activePage === "impuestos" && <ImpuestosPage baseCurrency={prefs.base_currency} />}
+      {activePage === "copiloto" && <CopilotoPage baseCurrency={prefs.base_currency} />}
+      {activePage === "ajustes" && (
+        <AjustesPage
+          prefs={prefs}
+          onSavePrefs={handleSavePrefs}
+          isAdmin={me ? me.role === "admin" : true}
+          legacyUnclaimedCount={me?.legacy_unclaimed_count ?? 0}
+          onClaimedLegacy={async () => {
+            await qc.invalidateQueries({ queryKey: ["auth-me"] });
+          }}
+        />
+      )}
+
+      <ImportModal open={importOpen} onClose={() => setImportOpen(false)} />
+      <AssetDetailDrawer
+        assetId={selectedAssetId}
+        baseCurrency={prefs.base_currency}
+        theme={theme}
+        onClose={() => setSelectedAssetId(null)}
+      />
+    </Layout>
+  );
+}

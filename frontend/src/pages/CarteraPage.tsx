@@ -1,0 +1,666 @@
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { CheckCircle2, Clock, Search } from "lucide-react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { DotMatrixIcon } from "../components/DotMatrixIcon";
+import { PortfolioEvolutionChart } from "../components/PortfolioEvolutionChart";
+import { SortableTh, type SortDir } from "../components/SortableTh";
+import { api } from "../lib/api";
+import { getChartTheme, type ThemeMode } from "../lib/chartTheme";
+import {
+  CLASS_LABELS,
+  brokerLabel,
+  brokerShort,
+  deltaTone,
+  formatMoney,
+  formatNumber,
+  formatPct,
+} from "../lib/format";
+
+type PosSortKey =
+  | "name"
+  | "price"
+  | "quantity"
+  | "cost"
+  | "value"
+  | "delta_amt"
+  | "delta_pct"
+  | "weight";
+
+interface CarteraPageProps {
+  baseCurrency: string;
+  theme: ThemeMode;
+  initialBroker?: string;
+  onOpenAsset: (assetId: string) => void;
+}
+
+export function CarteraPage({
+  baseCurrency,
+  theme,
+  initialBroker = "",
+  onOpenAsset,
+}: CarteraPageProps) {
+  const [tab, setTab] = useState<"posiciones" | "analisis">("posiciones");
+  const [variationMode, setVariationMode] = useState<"daily" | "total">("total");
+  const [method, setMethod] = useState<"fifo" | "avg">("fifo");
+  const [search, setSearch] = useState("");
+  const [assetClass, setAssetClass] = useState("");
+  const [brokerFilter, setBrokerFilter] = useState(initialBroker);
+  const [sortKey, setSortKey] = useState<PosSortKey>("value");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+
+  const chart = getChartTheme(theme);
+
+  function handleSort(key: PosSortKey) {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(key === "name" ? "asc" : "desc");
+    }
+  }
+
+  const posQ = useQuery({
+    queryKey: ["positions", method, baseCurrency],
+    queryFn: () => api.getPositions(method, baseCurrency),
+  });
+  const overviewQ = useQuery({
+    queryKey: ["overview", baseCurrency],
+    queryFn: () => api.getOverview(baseCurrency),
+  });
+  const divQ = useQuery({
+    queryKey: ["diversification", baseCurrency],
+    queryFn: () => api.getDiversification(baseCurrency),
+    enabled: tab === "analisis",
+  });
+  const incQ = useQuery({
+    queryKey: ["income", baseCurrency],
+    queryFn: () => api.getIncome(baseCurrency),
+    enabled: tab === "analisis",
+  });
+  const reconQ = useQuery({
+    queryKey: ["reconciliation"],
+    queryFn: () => api.getReconciliation(),
+    enabled: tab === "analisis",
+  });
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = (posQ.data?.positions ?? []).filter((p) => {
+      if (assetClass && p.asset_class !== assetClass) return false;
+      if (brokerFilter && !(brokerFilter in p.brokers)) return false;
+      if (q) {
+        const hay = `${p.name} ${p.ticker ?? ""} ${p.isin ?? ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const mult = sortDir === "asc" ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (sortKey === "name") {
+        return a.name.localeCompare(b.name, "es") * mult;
+      }
+      const valOf = (p: typeof a): number => {
+        switch (sortKey) {
+          case "price":
+            return Number(p.current_price_native) * Number(p.fx_to_base);
+          case "quantity":
+            return Number(p.quantity);
+          case "cost":
+            return Number(p.cost_basis_base);
+          case "value":
+            return Number(p.market_value_base);
+          case "delta_amt":
+            return Number(
+              variationMode === "daily" ? p.daily_change_base : p.unrealized_pnl_base,
+            );
+          case "delta_pct":
+            return Number(
+              variationMode === "daily" ? p.daily_change_pct : p.unrealized_pnl_pct,
+            );
+          case "weight":
+            return Number(p.weight_pct);
+        }
+      };
+      return (valOf(a) - valOf(b)) * mult;
+    });
+  }, [posQ.data, search, assetClass, brokerFilter, sortKey, sortDir, variationMode]);
+
+  const uniqueBrokers = useMemo(() => {
+    const s = new Set<string>();
+    for (const p of posQ.data?.positions ?? []) {
+      for (const b of Object.keys(p.brokers)) s.add(b);
+    }
+    return Array.from(s).sort();
+  }, [posQ.data]);
+
+  const ov = overviewQ.data;
+  const openCount = posQ.data?.positions.length ?? 0;
+  const headerPnl = method === "fifo" ? ov?.total_unrealized_pnl_fifo : ov?.total_unrealized_pnl_avg;
+
+  return (
+    <div className="flex flex-col gap-6">
+      {/* Header + Summary + Horizontal Underline Tabs */}
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+              Cartera
+            </h1>
+            <p className="mt-0.5 text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Valor invertido: {formatMoney(ov?.total_market_value, baseCurrency)} · {openCount}{" "}
+              posiciones abiertas
+            </p>
+          </div>
+
+          <div className="sm:text-right">
+            <span className="block font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Retorno total ({method.toUpperCase()})
+            </span>
+            <span className={`font-headline text-title-lg tabular-nums ${deltaTone(headerPnl)}`}>
+              {formatMoney(headerPnl, baseCurrency, true)} ({formatPct(ov?.total_unrealized_pct)})
+            </span>
+          </div>
+        </div>
+
+        {/* Underline Tabs */}
+        <div
+          role="tablist"
+          aria-label="Vistas de cartera"
+          className="flex items-center gap-6 border-b border-light-outline-variant dark:border-dark-outline-variant"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "posiciones"}
+            onClick={() => setTab("posiciones")}
+            className={`border-b-2 pb-3 font-label text-label-lg transition-colors duration-state-change ${
+              tab === "posiciones"
+                ? "border-light-primary text-light-on-surface dark:border-dark-primary dark:text-dark-on-surface"
+                : "border-transparent text-light-on-surface-variant hover:text-light-on-surface dark:text-dark-on-surface-variant dark:hover:text-dark-on-surface"
+            }`}
+          >
+            Posiciones
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "analisis"}
+            onClick={() => setTab("analisis")}
+            className={`border-b-2 pb-3 font-label text-label-lg transition-colors duration-state-change ${
+              tab === "analisis"
+                ? "border-light-primary text-light-on-surface dark:border-dark-primary dark:text-dark-on-surface"
+                : "border-transparent text-light-on-surface-variant hover:text-light-on-surface dark:text-dark-on-surface-variant dark:hover:text-dark-on-surface"
+            }`}
+          >
+            Análisis
+          </button>
+        </div>
+      </div>
+
+      {tab === "posiciones" ? (
+        <div className="flex flex-col gap-4">
+          {/* Controls */}
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[240px] flex-1 sm:flex-none">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-light-on-surface-variant dark:text-dark-on-surface-variant" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Buscar nombre, ticker o ISIN..."
+                  aria-label="Buscar nombre, ticker o ISIN"
+                  className="control-pill w-full pl-10 placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant sm:w-64"
+                />
+              </div>
+
+              <select
+                value={assetClass}
+                onChange={(e) => setAssetClass(e.target.value)}
+                aria-label="Filtrar por clase de activo"
+                className="control-pill"
+              >
+                <option value="">Todas las clases</option>
+                <option value="ETF">ETFs</option>
+                <option value="STOCK">Acciones</option>
+                <option value="CRYPTO">Cripto</option>
+              </select>
+
+              <select
+                value={brokerFilter}
+                onChange={(e) => setBrokerFilter(e.target.value)}
+                aria-label="Filtrar por bróker"
+                className="control-pill"
+              >
+                <option value="">Todos los brókers</option>
+                {uniqueBrokers.map((b) => (
+                  <option key={b} value={b}>
+                    {brokerLabel(b)} ({brokerShort(b)})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label="Modo de variación"
+                className="inline-flex items-center gap-1 rounded-full bg-light-surface-container-lowest p-1 dark:bg-dark-surface-container"
+              >
+                <button
+                  type="button"
+                  aria-pressed={variationMode === "daily"}
+                  onClick={() => setVariationMode("daily")}
+                  className={`rounded-full px-3 py-1 font-label text-label-md transition-colors duration-state-change ${
+                    variationMode === "daily"
+                      ? "bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary"
+                      : "text-light-on-surface-variant hover:text-light-on-surface dark:text-dark-on-surface-variant dark:hover:text-dark-on-surface"
+                  }`}
+                >
+                  Diaria
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={variationMode === "total"}
+                  onClick={() => setVariationMode("total")}
+                  className={`rounded-full px-3 py-1 font-label text-label-md transition-colors duration-state-change ${
+                    variationMode === "total"
+                      ? "bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary"
+                      : "text-light-on-surface-variant hover:text-light-on-surface dark:text-dark-on-surface-variant dark:hover:text-dark-on-surface"
+                  }`}
+                >
+                  Total
+                </button>
+              </div>
+
+              <div
+                role="group"
+                aria-label="Método de coste"
+                className="inline-flex items-center gap-1 rounded-full bg-light-surface-container-lowest p-1 dark:bg-dark-surface-container"
+              >
+                <button
+                  type="button"
+                  aria-pressed={method === "fifo"}
+                  onClick={() => setMethod("fifo")}
+                  className={`rounded-full px-3 py-1 font-label text-label-md transition-colors duration-state-change ${
+                    method === "fifo"
+                      ? "bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary"
+                      : "text-light-on-surface-variant hover:text-light-on-surface dark:text-dark-on-surface-variant dark:hover:text-dark-on-surface"
+                  }`}
+                >
+                  FIFO
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={method === "avg"}
+                  onClick={() => setMethod("avg")}
+                  className={`rounded-full px-3 py-1 font-label text-label-md transition-colors duration-state-change ${
+                    method === "avg"
+                      ? "bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary"
+                      : "text-light-on-surface-variant hover:text-light-on-surface dark:text-dark-on-surface-variant dark:hover:text-dark-on-surface"
+                  }`}
+                >
+                  Medio
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* DESKTOP TABLE */}
+          <div className="surface-card hidden overflow-x-auto md:block">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-light-outline-variant bg-light-surface-container-low/60 dark:border-dark-outline-variant dark:bg-dark-surface-container-high/40">
+                  <SortableTh label="Activo" sortKey="name" activeKey={sortKey} direction={sortDir} onSort={handleSort} className="pl-5" />
+                  <SortableTh label="Precio" sortKey="price" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" />
+                  <SortableTh label="Cantidad" sortKey="quantity" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" />
+                  <SortableTh label={`Coste (${method.toUpperCase()})`} sortKey="cost" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" />
+                  <SortableTh label={`Valor (${baseCurrency})`} sortKey="value" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" />
+                  <SortableTh label={variationMode === "daily" ? "Hoy (€)" : "Total (€)"} sortKey="delta_amt" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" />
+                  <SortableTh label={variationMode === "daily" ? "Hoy (%)" : "Total (%)"} sortKey="delta_pct" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" />
+                  <SortableTh label="Peso" sortKey="weight" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" className="pr-5" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                {filtered.map((p) => {
+                  const deltaAmt =
+                    variationMode === "daily" ? p.daily_change_base : p.unrealized_pnl_base;
+                  const deltaPct =
+                    variationMode === "daily" ? p.daily_change_pct : p.unrealized_pnl_pct;
+                  return (
+                    <tr
+                      key={p.asset_id}
+                      onClick={() => onOpenAsset(p.asset_id)}
+                      className="cursor-pointer transition-colors duration-state-change hover:bg-light-surface-container-low/70 dark:hover:bg-dark-surface-container-high/50"
+                    >
+                      <td className="px-5 py-3.5">
+                        <div className="flex flex-col gap-1">
+                          <span className="max-w-[280px] truncate text-body-md text-light-on-surface dark:text-dark-on-surface">
+                            {p.name}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                              {[p.ticker, p.isin].filter(Boolean).join(" · ")}
+                            </span>
+                            {Object.keys(p.brokers).map((b) => (
+                              <span key={b} className="broker-badge">
+                                {brokerShort(b)}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-3 py-3.5 text-right text-body-md tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                        {formatNumber(p.current_price_native, 2)} {p.price_currency}
+                      </td>
+                      <td className="px-3 py-3.5 text-right text-body-md tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        {formatNumber(p.quantity, 4)}
+                      </td>
+                      <td className="px-3 py-3.5 text-right text-body-md tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        {formatMoney(p.cost_basis_base, baseCurrency)}
+                      </td>
+                      <td className="px-3 py-3.5 text-right text-body-md tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                        {formatMoney(p.market_value_base, baseCurrency)}
+                      </td>
+                      <td className={`px-3 py-3.5 text-right text-body-md tabular-nums ${deltaTone(deltaAmt)}`}>
+                        {formatMoney(deltaAmt, baseCurrency, true)}
+                      </td>
+                      <td className={`px-3 py-3.5 text-right text-body-md tabular-nums ${deltaTone(deltaPct)}`}>
+                        {formatPct(deltaPct)}
+                      </td>
+                      <td className="px-5 py-3.5 text-right font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        {formatPct(p.weight_pct, false)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* MOBILE COMPACT LIST */}
+          <div className="surface-card divide-y divide-light-outline-variant overflow-hidden dark:divide-dark-outline-variant md:hidden">
+            <div className="flex items-center justify-between px-4 py-2.5 font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <span>Activo</span>
+              <span>Valor · {variationMode === "daily" ? "Hoy" : "Total"}</span>
+            </div>
+            {filtered.map((p) => {
+              const deltaAmt =
+                variationMode === "daily" ? p.daily_change_base : p.unrealized_pnl_base;
+              const deltaPct =
+                variationMode === "daily" ? p.daily_change_pct : p.unrealized_pnl_pct;
+              return (
+                <button
+                  key={p.asset_id}
+                  type="button"
+                  onClick={() => onOpenAsset(p.asset_id)}
+                  className="flex w-full items-center justify-between px-4 py-3.5 text-left transition-colors duration-state-change active:bg-light-surface-container-low dark:active:bg-dark-surface-container-high"
+                >
+                  <div className="min-w-0 pr-3">
+                    <p className="truncate text-body-md font-medium text-light-on-surface dark:text-dark-on-surface">
+                      {p.name}
+                    </p>
+                    <p className="truncate font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      {formatNumber(p.quantity, 4)} · {p.ticker || p.isin}
+                    </p>
+                  </div>
+
+                  <div className="shrink-0 text-right tabular-nums">
+                    <p className="text-body-md font-medium text-light-on-surface dark:text-dark-on-surface">
+                      {formatMoney(p.market_value_base, baseCurrency)}
+                    </p>
+                    <p className={`text-body-sm ${deltaTone(deltaAmt)}`}>
+                      {formatMoney(deltaAmt, baseCurrency, true)} ({formatPct(deltaPct)})
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        /* TAB: ANÁLISIS */
+        <div className="flex flex-col gap-5">
+          <PortfolioEvolutionChart
+            mode="invested"
+            baseCurrency={baseCurrency}
+            theme={theme}
+            headlineValue={ov?.total_market_value}
+            dailyChangeBase={ov?.daily_change_base}
+            dailyChangePct={ov?.daily_change_pct}
+            subtitle="Evolución invertida (sin liquidez)"
+          />
+
+          {/* Asset Return vs FX Impact vs Fees */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <article className="surface-card flex flex-col justify-between gap-4 p-6">
+              <header className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+                  <DotMatrixIcon variant="trend" />
+                  <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Rendimiento del activo
+                  </h2>
+                </div>
+                <span className="broker-badge">ACT</span>
+              </header>
+              <p className={`font-headline text-headline-lg tabular-nums ${deltaTone(ov?.total_asset_return)}`}>
+                {formatMoney(ov?.total_asset_return, baseCurrency, true)}
+              </p>
+            </article>
+
+            <article className="surface-card flex flex-col justify-between gap-4 p-6">
+              <header className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+                  <DotMatrixIcon variant="daily" />
+                  <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Efecto divisa (FX)
+                  </h2>
+                </div>
+                <span className="broker-badge">FX</span>
+              </header>
+              <p className={`font-headline text-headline-lg tabular-nums ${deltaTone(ov?.total_fx_impact)}`}>
+                {formatMoney(ov?.total_fx_impact, baseCurrency, true)}
+              </p>
+            </article>
+
+            <article className="surface-card flex flex-col justify-between gap-4 p-6">
+              <header className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+                  <DotMatrixIcon variant="fees" />
+                  <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Comisiones totales
+                  </h2>
+                </div>
+                <span className="broker-badge">COM</span>
+              </header>
+              <p className="font-headline text-headline-lg tabular-nums text-light-loss dark:text-dark-loss">
+                {formatMoney(ov?.total_fees, baseCurrency)}
+              </p>
+            </article>
+          </div>
+
+          {/* Grayscale Diversification Donuts */}
+          <div className="grid gap-4 lg:grid-cols-3">
+            {[
+              {
+                title: "Por clase de activo",
+                data: (divQ.data?.by_asset_class ?? []).map((x) => ({
+                  ...x,
+                  label: CLASS_LABELS[x.key] ?? x.key,
+                })),
+              },
+              {
+                title: "Por bróker",
+                data: (divQ.data?.by_broker ?? []).map((x) => ({
+                  ...x,
+                  label: brokerLabel(x.key),
+                })),
+              },
+              {
+                title: "Por divisa",
+                data: (divQ.data?.by_currency ?? []).map((x) => ({ ...x, label: x.key })),
+              },
+            ].map((card) => (
+              <div key={card.title} className="surface-card p-6">
+                <h3 className="mb-3 font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
+                  {card.title}
+                </h3>
+                <div className="h-44">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={card.data.map((d) => ({ name: d.label, value: Number(d.value) }))}
+                        dataKey="value"
+                        nameKey="name"
+                        innerRadius={48}
+                        outerRadius={72}
+                        paddingAngle={1}
+                        stroke={chart.donutDivider}
+                        strokeWidth={1.5}
+                      >
+                        {card.data.map((_, idx) => (
+                          <Cell
+                            key={idx}
+                            fill={chart.grayscaleRamp[idx % chart.grayscaleRamp.length]}
+                          />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        formatter={(v) => formatMoney(Number(v ?? 0), baseCurrency)}
+                        contentStyle={chart.tooltipStyle}
+                        itemStyle={chart.tooltipItemStyle}
+                        labelStyle={chart.tooltipLabelStyle}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="mt-3 space-y-2 text-body-sm">
+                  {card.data.map((d, idx) => (
+                    <div key={d.key} className="flex items-center justify-between">
+                      <span className="flex items-center gap-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{
+                            backgroundColor:
+                              chart.grayscaleRamp[idx % chart.grayscaleRamp.length],
+                          }}
+                        />
+                        {d.label}
+                      </span>
+                      <span className="font-mono text-mono-sm tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                        {formatPct(d.weight_pct, false)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Monthly Dividends & Interest (Monochrome grayscale ramp) */}
+          <div className="surface-card p-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
+                Dividendos e intereses mensuales
+              </h3>
+              <div className="flex items-center gap-4 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: chart.primaryBar }}
+                  />
+                  Dividendos
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: chart.secondaryBar }}
+                  />
+                  Intereses
+                </span>
+              </div>
+            </div>
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={(incQ.data?.by_month ?? []).slice(-12).map((m) => ({
+                    month: m.month.slice(2),
+                    Dividendos: Number(m.dividends),
+                    Intereses: Number(m.interest),
+                  }))}
+                >
+                  <CartesianGrid stroke={chart.grid} vertical={false} />
+                  <XAxis dataKey="month" tick={chart.axisFont} axisLine={false} tickLine={false} />
+                  <YAxis tick={chart.axisFont} axisLine={false} tickLine={false} width={44} />
+                  <Tooltip
+                    formatter={(v) => formatMoney(Number(v ?? 0), baseCurrency)}
+                    contentStyle={chart.tooltipStyle}
+                    itemStyle={chart.tooltipItemStyle}
+                    labelStyle={chart.tooltipLabelStyle}
+                  />
+                  <Bar dataKey="Dividendos" stackId="a" fill={chart.primaryBar} />
+                  <Bar
+                    dataKey="Intereses"
+                    stackId="a"
+                    fill={chart.secondaryBar}
+                    radius={[4, 4, 0, 0]}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* Snapshot Reconciliation (Strictly monochrome statuses) */}
+          <div className="surface-card p-6">
+            <h3 className="mb-4 font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
+              Conciliación frente a extractos oficiales
+            </h3>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {(reconQ.data?.items ?? []).map((item, idx) => (
+                <div
+                  key={idx}
+                  className="surface-subtle flex items-center justify-between gap-2 p-3.5 text-body-sm"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-mono text-mono-md text-light-on-surface dark:text-dark-on-surface">
+                      {item.ticker || item.isin}
+                    </p>
+                    <p className="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      {formatNumber(item.computed_qty, 6)} / {formatNumber(item.broker_qty, 6)}
+                    </p>
+                  </div>
+                  <span className="broker-badge shrink-0 gap-1">
+                    {item.matched ? (
+                      <>
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        OK
+                      </>
+                    ) : (
+                      <>
+                        <Clock className="h-3.5 w-3.5" />
+                        Dif.
+                      </>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

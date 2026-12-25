@@ -1,0 +1,8 @@
+Action,Time (UTC),ISIN,Ticker,Name,Notes,ID,No. of shares,Price / share,Currency (Price / share),Exchange rate,Result,Currency (Result),Gross Total,Currency (Gross Total),Charge amount,Currency (Charge amount),Deposit fee,Currency (Deposit fee),Currency conversion fee,Currency (Currency conversion fee),French transaction tax,Currency (French transaction tax)
+Deposit,2026-01-10 10:00:00+00:00,,,,Transaction ID: FAKE001,uuid-dep-001,,,,,,,500.00,EUR,,,,,,,,
+Market buy,2026-01-12 14:30:00+00:00,US0378331005,AAPL,Apple Inc.,,EOF00001,1.5000000000,200.0000000000,USD,1.10000000,,,272.73,EUR,,,,,0.41,EUR,,
+Limit sell,2026-02-15 15:00:00+00:00,US0378331005,AAPL,Apple Inc.,,EOF00002,0.5000000000,220.0000000000,USD,1.10000000,9.09,EUR,100.00,EUR,,,,,0.15,EUR,,
+Stock split close,2026-03-01 08:00:00+00:00,US9999999991,TST,Test Corp,,EOF00003,2.0000000000,100.0000000000,USD,1.10000000,0.00,EUR,181.82,EUR,,,,,,,,
+Stock split open,2026-03-01 08:00:00+00:00,US9999999991,TST,Test Corp,,EOF00004,1.0000000000,200.0000000000,USD,1.10000000,,,181.82,EUR,,,,,,,,
+Dividend (Ordinary),2026-03-10 12:00:00+00:00,US0378331005,AAPL,Apple Inc.,,EOF00005,1.0000000000,0.2500000000,USD,1.10000000,,,0.23,EUR,,,,,,,,
+Withdrawal,2026-04-01 09:00:00+00:00,,,,Sent to card **** 0000,uuid-wdr-001,,,,,,,-50.00,EUR,,,,,,,,
