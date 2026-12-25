@@ -328,6 +328,16 @@ async def commit_statement(
             overlap_set = set(find_crypto_overlaps(parsed.transactions, refs))
 
     warnings = list(parsed.warnings)
+    if parsed.broker == BrokerType.REVOLUT_X:
+        rev_refs = await _load_cross_broker_crypto_refs(db, account.portfolio_id, parsed.broker)
+        if rev_refs:
+            rev_overlaps = find_crypto_overlaps(parsed.transactions, rev_refs)
+            if rev_overlaps:
+                warnings.append(
+                    f"Se detectaron {len(rev_overlaps)} operaciones de Revolut X que coinciden "
+                    "con filas cripto ya importadas desde Revolut consolidado. "
+                    "Importa primero Revolut X o deshaz el lote consolidado para evitar duplicados."
+                )
     if overlap_set:
         warnings.append(
             f"Skipped {len(overlap_set)} Revolut consolidated crypto row(s) that matched "

@@ -164,6 +164,30 @@ export function CarteraPage({
   }));
   const reconItems = reconQ.data?.items ?? [];
 
+  if (posQ.isError || overviewQ.isError) {
+    return (
+      <section className="surface-card flex flex-col items-center justify-center gap-4 p-8 text-center">
+        <p className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+          No se pudieron cargar las posiciones de tu cartera.
+        </p>
+        <p className="max-w-md text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          Comprueba tu conexión e inténtalo de nuevo. No se muestran ceros para evitar datos
+          engañosos.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            void posQ.refetch();
+            void overviewQ.refetch();
+          }}
+          className="primary-btn"
+        >
+          Reintentar
+        </button>
+      </section>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6">
       {/* Header + Summary + Horizontal Underline Tabs */}

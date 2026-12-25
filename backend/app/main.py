@@ -1,3 +1,5 @@
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -14,6 +16,15 @@ from app.api.savings import router as savings_router
 from app.core.config import get_settings
 
 settings = get_settings()
+
+# Fail-closed startup checks in production / Vercel
+if settings.app_env.lower() in ("production", "prod") or os.getenv("VERCEL"):
+    if not settings.auth_required:
+        raise RuntimeError("AUTH_REQUIRED must be true in production.")
+    if not settings.secret_key or settings.secret_key.startswith("change-me"):
+        raise RuntimeError("SECRET_KEY must be set to a secure value in production.")
+    if not settings.byok_encryption_key or settings.byok_encryption_key.startswith("change-me"):
+        raise RuntimeError("BYOK_ENCRYPTION_KEY must be set to a valid Fernet key in production.")
 
 app = FastAPI(
     title="TrackIt API",

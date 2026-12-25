@@ -2,13 +2,13 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import AdminUser
-from app.core.security import generate_invite_code
+from app.core.security import check_rate_limit, generate_invite_code
 from app.db.session import get_db
 from app.models.ai import BetaInvite
 
@@ -86,19 +86,26 @@ async def create_invite(
 @router.post("/validate")
 async def validate_invite(
     payload: InviteValidatePayload,
+    request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict[str, Any]:
-    """Validate whether a beta invite code can be redeemed."""
+    """Validate whether a beta invite code can be redeemed (generic failure message)."""
+    client_ip = (
+        request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        or (request.client.host if request.client else "unknown")
+    )
+    check_rate_limit(f"inv_val:{client_ip}", limit=15, window_sec=60.0)
     code = payload.code.strip().upper()
     inv = (
         await db.execute(select(BetaInvite).where(BetaInvite.code == code))
     ).scalar_one_or_none()
-    if inv is None or not inv.is_active:
-        return {"valid": False, "reason": "Código inválido o desactivado."}
-    if inv.expires_at and inv.expires_at < datetime.now(UTC):
-        return {"valid": False, "reason": "El código ha expirado."}
-    if inv.uses_count >= inv.max_uses:
-        return {"valid": False, "reason": "El código ya alcanzó el límite de usos."}
+    if (
+        inv is None
+        or not inv.is_active
+        or (inv.expires_at and inv.expires_at < datetime.now(UTC))
+        or inv.uses_count >= inv.max_uses
+    ):
+        return {"valid": False, "reason": "Código no válido o no disponible."}
     return {"valid": True, "code": inv.code, "email_restricted": bool(inv.email)}
 
 

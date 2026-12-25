@@ -140,6 +140,29 @@ export function ImpuestosPage({ baseCurrency }: ImpuestosPageProps) {
     URL.revokeObjectURL(url);
   }
 
+  if (realizedQ.isError || incomeQ.isError) {
+    return (
+      <section className="surface-card flex flex-col items-center justify-center gap-4 p-8 text-center">
+        <p className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+          No se pudieron cargar los datos fiscales.
+        </p>
+        <p className="max-w-md text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          Comprueba tu conexión e inténtalo de nuevo.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            void realizedQ.refetch();
+            void incomeQ.refetch();
+          }}
+          className="primary-btn"
+        >
+          Reintentar
+        </button>
+      </section>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6">
       {/* Header & Controls */}

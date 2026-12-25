@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import BetaUser, owner_filter
+from app.core.security import check_rate_limit
 from app.db.session import get_db
 from app.models.import_batch import ImportBatch
 from app.models.portfolio import BrokerAccount, Portfolio
@@ -15,6 +16,23 @@ from app.services.importer import commit_statement, preview_statement
 router = APIRouter(prefix="/imports", tags=["imports"])
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
+UPLOAD_CHUNK_BYTES = 1024 * 1024  # 1 MB
+
+
+async def _read_upload_limited(file: UploadFile) -> bytes:
+    """Stream upload in 1 MB chunks and abort immediately once MAX_UPLOAD_BYTES is exceeded."""
+    buf = bytearray()
+    while True:
+        chunk = await file.read(UPLOAD_CHUNK_BYTES)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if len(buf) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="File exceeds 25 MB limit.",
+            )
+    return bytes(buf)
 
 
 @router.post("/preview")
@@ -25,12 +43,8 @@ async def preview_import(
     broker: Annotated[BrokerType | None, Query()] = None,
 ) -> dict[str, Any]:
     """Parse an uploaded statement and preview counts, duplicates, and overlaps."""
-    content = await file.read()
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="File exceeds 25 MB limit.",
-        )
+    check_rate_limit(f"import:{user.id or 'local'}", limit=20, window_sec=60.0)
+    content = await _read_upload_limited(file)
     try:
         return await preview_statement(
             db,
@@ -56,12 +70,8 @@ async def commit_import(
     skip_overlapping_revolut_crypto: Annotated[bool, Query()] = True,
 ) -> dict[str, Any]:
     """Parse and idempotently import a statement into the Canonical Ledger."""
-    content = await file.read()
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="File exceeds 25 MB limit.",
-        )
+    check_rate_limit(f"import:{user.id or 'local'}", limit=20, window_sec=60.0)
+    content = await _read_upload_limited(file)
     try:
         return await commit_statement(
             db,

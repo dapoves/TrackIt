@@ -69,6 +69,23 @@ class InteractiveBrokersParser(BaseBrokerParser):
         # (IBKR emits a separate Header row for Stocks vs. Forex inside 'Operaciones'/'Trades'.)
         sections: dict[str, list[tuple[list[str], list[str]]]] = {}
         active_headers: dict[str, list[str]] = {}
+        unknown_data_sections: dict[str, int] = {}
+        ignored_meta_sections = {
+            "account information",
+            "información de cuenta",
+            "change in nav",
+            "cambio en el valor liquidativo",
+            "mark-to-market performance summary",
+            "resumen de rendimiento a precio de mercado",
+            "realized & unrealized performance summary",
+            "resumen de rendimiento realizado y no realizado",
+            "notes/legal notes",
+            "notas/avisos legales",
+            "codes",
+            "códigos",
+            "total p/l for statement period",
+            "instrument information",
+        }
         nav_twr: str | None = None
 
         for row in reader:
@@ -77,6 +94,10 @@ class InteractiveBrokersParser(BaseBrokerParser):
             raw_sec = row[0].strip().lower()
             sec = SECTION_ALIASES.get(raw_sec)
             if sec is None:
+                if row[1].strip() == "Data" and raw_sec not in ignored_meta_sections:
+                    unknown_data_sections[row[0].strip()] = (
+                        unknown_data_sections.get(row[0].strip(), 0) + 1
+                    )
                 continue
             kind = row[1].strip()
             if kind == "Header":
@@ -202,6 +223,13 @@ class InteractiveBrokersParser(BaseBrokerParser):
             warnings.append(
                 "This IBKR statement contains open position snapshots but no Trades/Cash rows. "
                 "Export an annual Activity Statement (with Trades enabled) to import full history."
+            )
+        if unknown_data_sections:
+            summary = ", ".join(
+                f"{name} ({cnt})" for name, cnt in sorted(unknown_data_sections.items())[:8]
+            )
+            warnings.append(
+                f"IBKR secciones no reconocidas omitidas: {summary}."
             )
 
         return ParseResult(

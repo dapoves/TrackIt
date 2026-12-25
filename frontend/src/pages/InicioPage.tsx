@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Plus } from "lucide-react";
+import { AlertTriangle, ArrowRight, Plus } from "lucide-react";
 import { DotMatrixIcon } from "../components/DotMatrixIcon";
 import { PortfolioEvolutionChart } from "../components/PortfolioEvolutionChart";
 import { api } from "../lib/api";
@@ -127,6 +127,24 @@ export function InicioPage({
 
   return (
     <div className="flex flex-col gap-6">
+      {(ov?.data_warnings ?? []).length > 0 && (
+        <section
+          role="alert"
+          className="surface-card flex flex-col gap-2 border border-light-outline-variant p-4 dark:border-dark-outline-variant"
+        >
+          <div className="flex items-center gap-2 text-body-sm font-medium text-light-on-surface dark:text-dark-on-surface">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>
+              Avisos de integridad de datos ({(ov?.data_warnings ?? []).length})
+            </span>
+          </div>
+          <ul className="list-disc space-y-1 pl-6 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            {(ov?.data_warnings ?? []).slice(0, 5).map((w, idx) => (
+              <li key={`${w.code}-${idx}`}>{w.message}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       {/* HERO CHART: Total wealth incl. cash + dashed gray "Si no hubieras invertido" line */}
       <PortfolioEvolutionChart
         mode="total"

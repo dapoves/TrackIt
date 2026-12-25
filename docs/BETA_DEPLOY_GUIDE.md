@@ -63,6 +63,18 @@ TrackIt está configurado para desplegarse como **un solo proyecto de Vercel** u
 
 *(Alternativa futura para Cloudflare / Cloud Run / Railway: el contenedor `backend/Dockerfile` sigue disponible; ejecuta `alembic upgrade head` al arrancar y levanta Uvicorn en `0.0.0.0:${PORT:-8000}`.)*
 
+### Migraciones, backups y rollback (importante en Vercel)
+- **Migraciones**: Vercel Services **no** ejecuta `alembic upgrade head` automáticamente al desplegar. Aplícalas de forma explícita y aditiva **antes** de subir el código que dependa de ellas:
+  ```powershell
+  Set-Location backend; .\.venv\Scripts\alembic.exe upgrade head
+  ```
+- **Backups**: antes de migraciones destructivas, saca copia de seguridad con `pg_dump` (o Supabase Pro PITR):
+  ```powershell
+  pg_dump "$env:DATABASE_URL_SYNC" -Fc -f trackit_backup.dump
+  ```
+- **Rollback instantáneo**: desde Vercel Dashboard → **Deployments → ... → Promote to Production / Rollback** (o `vercel rollback <url>`).
+- **Preview vs Production**: evita que ramas Preview escriban en la misma BD de producción y compartan `BYOK_ENCRYPTION_KEY`. Cuando quieras entorno de pruebas separado, crea un segundo proyecto gratuito en Supabase (el plan Free admite 2 proyectos) y asigna sus credenciales solo al target `Preview` en Vercel.
+
 ---
 
 ## 4. Primer acceso como administrador y onboarding de amigos

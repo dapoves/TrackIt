@@ -60,6 +60,7 @@ class RevolutParser(BaseBrokerParser):
         snapshot_as_of = self._extract_snapshot_date(filename)
         mode: str | None = None
         current_ccy = "EUR"
+        saw_investment_services = False
 
         for idx, row in enumerate(rows, start=1):
             cells = [c.strip() for c in row]
@@ -71,6 +72,14 @@ class RevolutParser(BaseBrokerParser):
             first_low = first.lower()
 
             if first.startswith("---"):
+                mode = None
+                continue
+
+            if (
+                "investment services resúmenes" in first_low
+                or "investment services summary" in first_low
+            ):
+                saw_investment_services = True
                 mode = None
                 continue
 
@@ -281,6 +290,11 @@ class RevolutParser(BaseBrokerParser):
             warnings.append(
                 "Consolidated Revolut statement includes crypto acquisitions/sales. "
                 "Check the overlap report before committing alongside Revolut X."
+            )
+        if saw_investment_services:
+            warnings.append(
+                "La sección de acciones/ETFs de Revolut (Investment Services) no se importa "
+                "todavía desde este extracto consolidado; expórtala aparte si tienes acciones."
             )
 
         return ParseResult(

@@ -39,6 +39,7 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const sessionRef = useRef<Session | null>(session);
   sessionRef.current = session;
+  const lastUserIdRef = useRef<string | null>(null);
   const [authReady, setAuthReady] = useState(!supabase);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(isRecoveryUrl);
   const [recoveryUrlError, setRecoveryUrlError] = useState<string | null>(extractUrlAuthError);
@@ -67,6 +68,7 @@ export default function App() {
     supabase.auth.getSession().then(({ data }) => {
       const nextSession = data.session ?? null;
       sessionRef.current = nextSession;
+      lastUserIdRef.current = nextSession?.user?.id ?? null;
       setSession(nextSession);
       setAuthReady(true);
     });
@@ -75,11 +77,15 @@ export default function App() {
         setIsPasswordRecovery(true);
         setRecoveryUrlError(null);
       }
+      const nextUserId = nextSession?.user?.id ?? null;
+      const userChanged = nextUserId !== lastUserIdRef.current;
+      lastUserIdRef.current = nextUserId;
       sessionRef.current = nextSession;
       setSession(nextSession);
-      if (
+      if (userChanged || event === "SIGNED_OUT") {
+        qc.clear();
+      } else if (
         event === "SIGNED_IN" ||
-        event === "SIGNED_OUT" ||
         event === "TOKEN_REFRESHED" ||
         event === "USER_UPDATED"
       ) {
@@ -155,6 +161,43 @@ export default function App() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-light-surface-container text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
         <Loader2 className="h-6 w-6 animate-spin text-light-on-surface-variant dark:text-dark-on-surface-variant" />
+      </div>
+    );
+  }
+
+  // Fail-closed: never enter the app if auth config or profile verification fails
+  if (authConfigQ.isError || (authRequired && session && meQ.isError)) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-light-surface-container px-4 text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface">
+        <div className="surface-card flex max-w-md flex-col items-center gap-4 p-8 text-center">
+          <h1 className="font-headline text-title-lg">
+            No se pudo verificar tu sesión
+          </h1>
+          <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            No se pudo conectar con el servidor de autenticación. Reintenta en unos segundos.
+          </p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                void authConfigQ.refetch();
+                if (session) void meQ.refetch();
+              }}
+              className="primary-btn"
+            >
+              Reintentar
+            </button>
+            {session && (
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="pill-btn"
+              >
+                Cerrar sesión
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     );
   }
@@ -249,7 +292,7 @@ export default function App() {
         <AjustesPage
           prefs={prefs}
           onSavePrefs={handleSavePrefs}
-          isAdmin={me ? me.role === "admin" : true}
+          isAdmin={me?.role === "admin"}
           legacyUnclaimedCount={me?.legacy_unclaimed_count ?? 0}
           onClaimedLegacy={async () => {
             await qc.invalidateQueries({ queryKey: ["auth-me"] });

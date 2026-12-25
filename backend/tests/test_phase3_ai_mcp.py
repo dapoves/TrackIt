@@ -39,7 +39,7 @@ def test_mcp_token_and_invite_code_generation() -> None:
 
     code = generate_invite_code()
     assert code.startswith("TRK-")
-    assert len(code) == 12
+    assert len(code) == 23
 
 
 def test_ai_providers_endpoint_lists_gemini_claude_openai() -> None:

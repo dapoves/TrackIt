@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import AdminUser, CurrentUser, is_admin_email, resolve_user_role
 from app.core.config import get_settings
+from app.core.security import check_rate_limit
 from app.db.session import get_db
 from app.models.ai import (
     AIConversation,
@@ -88,7 +89,7 @@ async def get_me(
     profile = (
         await db.execute(select(UserProfile).where(UserProfile.user_id == user.id))
     ).scalar_one_or_none()
-    admin_flag = is_admin_email(user.email)
+    admin_flag = is_admin_email(user.email, email_verified=user.email_verified)
 
     if profile is None and admin_flag:
         profile = UserProfile(
@@ -154,6 +155,8 @@ async def redeem_invite(
     if user.is_local_dev or user.id is None:
         return {"status": "ok", "role": "admin", "already_active": True}
 
+    check_rate_limit(f"redeem:{user.id}", limit=10, window_sec=60.0)
+
     existing = (
         await db.execute(select(UserProfile).where(UserProfile.user_id == user.id))
     ).scalar_one_or_none()
@@ -185,7 +188,7 @@ async def redeem_invite(
             detail="Este código está reservado para otro correo electrónico.",
         )
 
-    role = "admin" if is_admin_email(user.email) else "member"
+    role = "admin" if is_admin_email(user.email, email_verified=user.email_verified) else "member"
     inv.uses_count += 1
     db.add(
         InviteRedemption(

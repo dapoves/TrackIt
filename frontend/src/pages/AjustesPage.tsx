@@ -32,7 +32,7 @@ interface AjustesPageProps {
 export function AjustesPage({
   prefs,
   onSavePrefs,
-  isAdmin = true,
+  isAdmin = false,
   legacyUnclaimedCount = 0,
   onClaimedLegacy,
 }: AjustesPageProps) {

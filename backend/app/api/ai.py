@@ -9,7 +9,13 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import BetaUser, owner_filter
-from app.core.security import decrypt_secret, encrypt_secret, mask_secret
+from app.core.security import (
+    check_rate_limit,
+    decrypt_secret,
+    encrypt_secret,
+    mask_secret,
+    validate_byok_base_url,
+)
 from app.db.session import get_db
 from app.models.ai import AIConversation, AIMessage, AIProviderKey
 from app.services.ai_copilot import PROVIDER_CATALOG, run_copilot_turn
@@ -104,6 +110,15 @@ async def upsert_provider_key(
         ) from exc
 
     default_model = (payload.default_model or VALID_PROVIDERS[prov]["default_model"]).strip()
+    safe_base_url: str | None = None
+    if payload.base_url and payload.base_url.strip():
+        try:
+            safe_base_url = validate_byok_base_url(payload.base_url)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
     hint = mask_secret(api_key)
     now = datetime.now(UTC)
 
@@ -113,7 +128,7 @@ async def upsert_provider_key(
         encrypted_api_key=encrypted,
         key_hint=hint,
         default_model=default_model,
-        base_url=payload.base_url.strip() if payload.base_url else None,
+        base_url=safe_base_url,
         is_active=True,
         created_at=now,
         updated_at=now,
@@ -135,7 +150,7 @@ async def upsert_provider_key(
         "provider": prov,
         "key_hint": hint,
         "default_model": default_model,
-        "base_url": payload.base_url,
+        "base_url": safe_base_url,
         "is_active": True,
     }
 
@@ -284,6 +299,7 @@ async def send_message(
     db: Annotated[AsyncSession, Depends(get_db)],
     user: BetaUser,
 ) -> dict[str, Any]:
+    check_rate_limit(f"ai_msg:{user.id or 'local'}", limit=20, window_sec=60.0)
     conv = (
         await db.execute(
             select(AIConversation).where(

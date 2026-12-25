@@ -153,6 +153,8 @@ async def run_portfolio_engine(
         pair: [d for d, _ in series] for pair, series in fx_table.items()
     }
 
+    missing_fx_pairs: set[str] = set()
+
     def fx_lookup(from_ccy: str, to_ccy: str, on_date: date) -> Decimal:
         f, t = from_ccy.upper(), to_ccy.upper()
         if f == t:
@@ -168,8 +170,9 @@ async def run_portfolio_engine(
         if f != "EUR" and t != "EUR":
             r1 = fx_lookup(f, "EUR", on_date)
             r2 = fx_lookup("EUR", t, on_date)
-            if r1 != Decimal("1") or r2 != Decimal("1"):
+            if (f, "EUR") in fx_table and ("EUR", t) in fx_table:
                 return r1 * r2
+        missing_fx_pairs.add(f"{f}/{t}")
         return Decimal("1")
 
     def price_lookup(asset: AssetRef) -> PricePoint | None:
@@ -183,6 +186,7 @@ async def run_portfolio_engine(
         price_lookup=price_lookup,
         include_banking=include_banking,
         as_of=datetime.now(UTC).date(),
+        missing_fx_pairs=missing_fx_pairs,
     )
     return result, list(pos_snaps), list(cash_snaps)
 
@@ -427,6 +431,7 @@ def serialize_overview(
         "total_asset_return": _q2(res.total_asset_return),
         "total_fx_impact": _q2(res.total_fx_impact),
         "total_dividends": _q2(res.total_dividends),
+        "total_dividends_net": _q2(res.total_dividends_net),
         "total_interest": _q2(res.total_interest),
         "total_fees": _q2(res.total_fees),
         "total_taxes": _q2(res.total_taxes),
@@ -437,6 +442,9 @@ def serialize_overview(
         "open_positions_count": len(res.positions),
         "closed_positions_count": len(res.closed_positions_pnl),
         "realized_sales_count": len(res.realized_sales),
+        "unmatched_sells_count": len(res.unmatched_sells),
+        "missing_fx_pairs": res.missing_fx_pairs,
+        "data_warnings": res.data_warnings,
     }
 
 
@@ -484,6 +492,7 @@ def serialize_positions(
                 "dividends_base": _q2(p.dividends_base),
                 "fees_base": _q2(p.fees_base),
                 "weight_pct": _q2(p.weight_pct),
+                "fx_missing": p.fx_missing,
                 "open_lots_count": len(p.open_lots),
             }
         )

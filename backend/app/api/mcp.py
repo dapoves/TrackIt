@@ -4,17 +4,22 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import BetaUser, owner_filter
-from app.core.security import generate_mcp_token, hash_token
+from app.core.security import (
+    DEFAULT_MCP_SCOPES,
+    check_rate_limit,
+    generate_mcp_token,
+    hash_token,
+)
 from app.db.session import get_db
 from app.models.ai import MCPToken
 from app.services.portfolio_tools import TOOL_DEFINITIONS, execute_portfolio_tool
@@ -23,9 +28,23 @@ router = APIRouter(prefix="/mcp", tags=["mcp"])
 
 MCP_PROTOCOL_VERSION = "2025-03-26"
 
+TOOL_SCOPE_MAP: dict[str, str] = {
+    "get_portfolio_overview": "read:portfolio",
+    "get_positions": "read:portfolio",
+    "get_position_detail": "read:portfolio",
+    "get_realized_sales": "read:portfolio",
+    "get_income_and_fees": "read:portfolio",
+    "get_diversification": "read:portfolio",
+    "get_reconciliation": "read:portfolio",
+    "get_savings_summary": "read:savings",
+    "export_portfolio_context": "export",
+}
+
 
 class MCPTokenCreatePayload(BaseModel):
     name: str = "Claude / Gemini personal"
+    expires_in_days: int = Field(default=90, ge=1, le=365)
+    scopes: list[str] | None = None
 
 
 @router.get("/tokens")
@@ -46,6 +65,8 @@ async def list_mcp_tokens(
                 "id": str(t.id),
                 "name": t.name,
                 "token_hint": t.token_hint,
+                "scopes": t.scopes or DEFAULT_MCP_SCOPES,
+                "expires_at": t.expires_at.isoformat() if t.expires_at else None,
                 "is_revoked": t.revoked_at is not None,
                 "last_used_at": t.last_used_at.isoformat() if t.last_used_at else None,
                 "created_at": t.created_at.isoformat(),
@@ -63,11 +84,23 @@ async def create_mcp_token(
 ) -> dict[str, Any]:
     """Create a revocable MCP Bearer token (plaintext returned ONCE)."""
     raw, digest, hint = generate_mcp_token()
+    allowed = set(DEFAULT_MCP_SCOPES)
+    clean_scopes = (
+        [s for s in payload.scopes if s in allowed] if payload.scopes else list(DEFAULT_MCP_SCOPES)
+    )
+    if not clean_scopes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Select at least one valid MCP scope.",
+        )
+    expires_at = datetime.now(UTC) + timedelta(days=payload.expires_in_days)
     row = MCPToken(
         owner_id=user.id,
         name=payload.name.strip()[:120] or "MCP Client",
         token_hash=digest,
         token_hint=hint,
+        scopes=clean_scopes,
+        expires_at=expires_at,
     )
     db.add(row)
     await db.commit()
@@ -76,6 +109,8 @@ async def create_mcp_token(
         "name": row.name,
         "token": raw,  # shown ONCE
         "token_hint": hint,
+        "scopes": clean_scopes,
+        "expires_at": expires_at.isoformat(),
         "endpoint": "/api/v1/mcp",
     }
 
@@ -127,6 +162,11 @@ async def _authenticate_mcp_token(db: AsyncSession, authorization: str | None) -
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="MCP token is invalid or revoked.",
         )
+    if row.expires_at and row.expires_at < datetime.now(UTC):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="MCP token has expired.",
+        )
     row.last_used_at = datetime.now(UTC)
     await db.commit()
     return row
@@ -140,6 +180,8 @@ async def mcp_jsonrpc_endpoint(
 ) -> Response:
     """Remote MCP Server endpoint over JSON-RPC 2.0 (Streamable HTTP)."""
     token_row = await _authenticate_mcp_token(db, authorization)
+    check_rate_limit(f"mcp:{token_row.id}", limit=60, window_sec=60.0)
+    token_scopes = set(token_row.scopes or DEFAULT_MCP_SCOPES)
 
     try:
         body = await request.json()
@@ -173,11 +215,16 @@ async def mcp_jsonrpc_endpoint(
         return JSONResponse({"jsonrpc": "2.0", "id": rpc_id, "result": {}})
 
     if method == "tools/list":
+        visible_tools = [
+            t
+            for t in TOOL_DEFINITIONS
+            if TOOL_SCOPE_MAP.get(t["name"], "read:portfolio") in token_scopes
+        ]
         return JSONResponse(
             {
                 "jsonrpc": "2.0",
                 "id": rpc_id,
-                "result": {"tools": TOOL_DEFINITIONS},
+                "result": {"tools": visible_tools},
             }
         )
 
@@ -190,6 +237,18 @@ async def mcp_jsonrpc_endpoint(
                     "jsonrpc": "2.0",
                     "id": rpc_id,
                     "error": {"code": -32602, "message": f"Unknown tool: {tool_name}"},
+                }
+            )
+        required_scope = TOOL_SCOPE_MAP.get(tool_name, "read:portfolio")
+        if required_scope not in token_scopes:
+            return JSONResponse(
+                {
+                    "jsonrpc": "2.0",
+                    "id": rpc_id,
+                    "error": {
+                        "code": -32603,
+                        "message": f"Token missing required scope: {required_scope}",
+                    },
                 }
             )
         data = await execute_portfolio_tool(

@@ -23,6 +23,7 @@ export interface OverviewResponse {
   total_asset_return: string;
   total_fx_impact: string;
   total_dividends: string;
+  total_dividends_net?: string;
   total_interest: string;
   total_fees: string;
   total_taxes: string;
@@ -33,6 +34,9 @@ export interface OverviewResponse {
   open_positions_count: number;
   closed_positions_count: number;
   realized_sales_count: number;
+  unmatched_sells_count?: number;
+  missing_fx_pairs?: string[];
+  data_warnings?: { code: string; severity: string; message: string }[];
 }
 
 export interface HistoryPoint {
@@ -87,6 +91,7 @@ export interface PositionItem {
   dividends_base: string;
   fees_base: string;
   weight_pct: string;
+  fx_missing?: boolean;
   open_lots_count: number;
 }
 

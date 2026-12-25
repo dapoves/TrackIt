@@ -132,6 +132,7 @@ class PositionSummary:
     dividends_base: Decimal
     fees_base: Decimal
     weight_pct: Decimal = ZERO
+    fx_missing: bool = False
     open_lots: list[FifoLot] = field(default_factory=list)
 
 
@@ -149,6 +150,7 @@ class EngineResult:
     total_asset_return: Decimal
     total_fx_impact: Decimal
     total_dividends: Decimal
+    total_dividends_net: Decimal
     total_interest: Decimal
     total_fees: Decimal
     total_taxes: Decimal
@@ -164,6 +166,9 @@ class EngineResult:
     diversification: dict[str, list[dict[str, Any]]]
     computed_holdings_by_asset: dict[str, Decimal]
     computed_holdings_by_broker_asset: dict[tuple[str, str], Decimal]
+    unmatched_sells: list[dict[str, Any]] = field(default_factory=list)
+    missing_fx_pairs: list[str] = field(default_factory=list)
+    data_warnings: list[dict[str, Any]] = field(default_factory=list)
 
 
 FxLookup = Callable[[str, str, date], Decimal]
@@ -187,14 +192,60 @@ def _convert(
     return amount * rate
 
 
-def _normalize_split_pairs(txs: list[EngineTx]) -> dict[str, list[EngineTx]]:
-    """Group SPLIT transactions by (broker, executed_date) to handle splits cleanly."""
-    groups: dict[str, list[EngineTx]] = defaultdict(list)
+def _normalize_split_groups(
+    txs: list[EngineTx],
+) -> tuple[list[tuple[str, list[EngineTx]]], list[dict[str, Any]]]:
+    """Group SPLIT transactions cleanly per (broker, date, asset) or unambiguous cross-ISIN pair.
+
+    Returns (groups_to_apply, ambiguous_warnings). Each group is (broker, txs).
+    """
+    by_broker_date: dict[tuple[str, str], list[EngineTx]] = defaultdict(list)
     for tx in txs:
-        if tx.tx_type == "SPLIT":
-            key = f"{tx.broker}:{tx.executed_at.astimezone(UTC).date().isoformat()}"
-            groups[key].append(tx)
-    return groups
+        if tx.tx_type == "SPLIT" and tx.asset_id:
+            key = (tx.broker, tx.executed_at.astimezone(UTC).date().isoformat())
+            by_broker_date[key].append(tx)
+
+    groups: list[tuple[str, list[EngineTx]]] = []
+    warnings: list[dict[str, Any]] = []
+
+    for (broker, dt_str), legs in by_broker_date.items():
+        # 1. Extract unambiguous same-asset splits first
+        by_asset: dict[str, list[EngineTx]] = defaultdict(list)
+        for leg in legs:
+            if leg.asset_id:
+                by_asset[leg.asset_id].append(leg)
+
+        unmatched: list[EngineTx] = []
+        for _aid, a_legs in by_asset.items():
+            has_neg = any(t.quantity < ZERO for t in a_legs)
+            has_pos = any(t.quantity > ZERO for t in a_legs)
+            if has_neg and has_pos:
+                groups.append((broker, a_legs))
+            else:
+                unmatched.extend(a_legs)
+
+        if not unmatched:
+            continue
+
+        # 2. Cross-ISIN pairing ONLY when there is a single close asset and a single open asset
+        close_ids = {t.asset_id for t in unmatched if t.quantity < ZERO and t.asset_id}
+        open_ids = {t.asset_id for t in unmatched if t.quantity > ZERO and t.asset_id}
+        if len(close_ids) == 1 and len(open_ids) == 1:
+            groups.append((broker, unmatched))
+        else:
+            warnings.append(
+                {
+                    "code": "SPLIT_AMBIGUOUS",
+                    "severity": "warning",
+                    "broker": broker,
+                    "date": dt_str,
+                    "message": (
+                        f"Split ambiguo en {broker} el {dt_str} "
+                        f"({len(unmatched)} movimientos sin emparejar); revisa manualmente."
+                    ),
+                }
+            )
+    return groups, warnings
 
 
 def compute_xirr(cashflows: list[CashflowPoint]) -> Decimal | None:
@@ -291,6 +342,7 @@ def compute_portfolio_analytics(
     price_lookup: PriceLookup | None = None,
     include_banking: bool = False,
     as_of: date | None = None,
+    missing_fx_pairs: set[str] | None = None,
 ) -> EngineResult:
     """Compute full FIFO, Average Cost, FX, Income, Diversification, and XIRR metrics."""
     base_ccy = base_currency.upper()
@@ -313,11 +365,14 @@ def compute_portfolio_analytics(
     fees_by_asset: dict[str, Decimal] = defaultdict(lambda: ZERO)
 
     total_dividends = ZERO
+    total_dividend_taxes = ZERO
     total_interest = ZERO
     total_fees = ZERO
     total_taxes = ZERO
     total_deposits = ZERO
     total_withdrawals = ZERO
+    unmatched_sells: list[dict[str, Any]] = []
+    data_warnings: list[dict[str, Any]] = []
 
     income_month: dict[str, dict[str, Decimal]] = defaultdict(
         lambda: {"dividends": ZERO, "interest": ZERO, "fees": ZERO, "taxes": ZERO}
@@ -327,8 +382,13 @@ def compute_portfolio_analytics(
     )
     xirr_cashflows: list[CashflowPoint] = []
 
-    # Pre-group splits so paired open/close legs are processed once atomically
-    split_groups = _normalize_split_pairs(ordered)
+    # Pre-group splits cleanly without mixing unrelated assets on the same (broker, date)
+    split_groups_list, split_warnings = _normalize_split_groups(ordered)
+    data_warnings.extend(split_warnings)
+    split_group_by_tx: dict[str, tuple[str, list[EngineTx]]] = {}
+    for g_broker, g_txs in split_groups_list:
+        for g_tx in g_txs:
+            split_group_by_tx[g_tx.id] = (g_broker, g_txs)
     handled_split_ids: set[str] = set()
 
     for tx in ordered:
@@ -353,6 +413,25 @@ def compute_portfolio_analytics(
             total_taxes += tax_base
             income_month[month_key]["taxes"] += tax_base
             income_broker[tx.broker]["taxes"] += tax_base
+            if tx.tx_type == "DIVIDEND":
+                total_dividend_taxes += tax_base
+
+        # Standalone FEE / TAX rows (e.g. IBKR independent fee/withholding entries)
+        if tx.tx_type == "FEE":
+            if gross_base > ZERO:
+                total_fees += gross_base
+                income_month[month_key]["fees"] += gross_base
+                income_broker[tx.broker]["fees"] += gross_base
+                if tx.asset_id:
+                    fees_by_asset[tx.asset_id] += gross_base
+            continue
+
+        if tx.tx_type == "TAX":
+            if gross_base > ZERO:
+                total_taxes += gross_base
+                income_month[month_key]["taxes"] += gross_base
+                income_broker[tx.broker]["taxes"] += gross_base
+            continue
 
         # Internal custody migrations (Trade Republic) keep lots/cost basis intact
         if tx.tx_type in ("TRANSFER_IN", "TRANSFER_OUT"):
@@ -382,7 +461,62 @@ def compute_portfolio_analytics(
                     avg_state[tx.asset_id][2] += val_native
                     broker_qty[tx.asset_id][tx.broker] += tx.quantity
                 else:
-                    broker_qty[tx.asset_id][tx.broker] -= tx.quantity
+                    # TRANSFER_OUT consumes FIFO lots (preferring same broker) without taxable sale
+                    qty_out = abs(tx.quantity)
+                    broker_qty[tx.asset_id][tx.broker] -= qty_out
+                    a_qty, a_cost_b, a_cost_n = avg_state[tx.asset_id]
+                    if a_qty > ZERO:
+                        ratio = min(ONE, qty_out / a_qty)
+                        avg_state[tx.asset_id][0] = max(ZERO, a_qty - qty_out)
+                        avg_state[tx.asset_id][1] = max(ZERO, a_cost_b * (ONE - ratio))
+                        avg_state[tx.asset_id][2] = max(ZERO, a_cost_n * (ONE - ratio))
+                    remaining = qty_out
+                    lots = fifo_lots[tx.asset_id]
+                    new_lots: deque[FifoLot] = deque()
+                    # Pass 1: prefer lots held in the departing broker
+                    for lot in lots:
+                        if remaining > EPS and lot.broker == tx.broker:
+                            take = min(remaining, lot.quantity)
+                            take_ratio = take / lot.quantity
+                            lot.quantity -= take
+                            lot.cost_basis_base -= lot.cost_basis_base * take_ratio
+                            lot.cost_basis_native -= lot.cost_basis_native * take_ratio
+                            remaining -= take
+                        if lot.quantity > EPS:
+                            new_lots.append(lot)
+                    # Pass 2: if still remaining, consume oldest remaining lots
+                    if remaining > EPS:
+                        final_lots: deque[FifoLot] = deque()
+                        for lot in new_lots:
+                            if remaining > EPS:
+                                take = min(remaining, lot.quantity)
+                                take_ratio = take / lot.quantity
+                                lot.quantity -= take
+                                lot.cost_basis_base -= lot.cost_basis_base * take_ratio
+                                lot.cost_basis_native -= lot.cost_basis_native * take_ratio
+                                remaining -= take
+                            if lot.quantity > EPS:
+                                final_lots.append(lot)
+                        new_lots = final_lots
+                    fifo_lots[tx.asset_id] = new_lots
+                    if remaining > EPS:
+                        asset_ref = assets.get(tx.asset_id)
+                        label = _asset_display(asset_ref) if asset_ref else tx.asset_id
+                        data_warnings.append(
+                            {
+                                "code": "UNMATCHED_TRANSFER",
+                                "severity": "warning",
+                                "broker": tx.broker,
+                                "asset": label,
+                                "date": tx_date.isoformat(),
+                                "missing_qty": str(remaining.normalize()),
+                                "message": (
+                                    f"Transferencia saliente sin lotes suficientes en {label} "
+                                    f"({tx.broker}, {tx_date.isoformat()}): faltan "
+                                    f"{remaining.normalize()} uds."
+                                ),
+                            }
+                        )
             continue
 
         if tx.tx_type == "DEPOSIT":
@@ -414,11 +548,13 @@ def compute_portfolio_analytics(
         if tx.tx_type == "SPLIT":
             if tx.id in handled_split_ids:
                 continue
-            group_key = f"{tx.broker}:{tx_date.isoformat()}"
-            group = split_groups.get(group_key, [tx])
+            pair_entry = split_group_by_tx.get(tx.id)
+            if pair_entry is None:
+                continue
+            g_broker, group = pair_entry
             for g in group:
                 handled_split_ids.add(g.id)
-            _apply_split_group(group, fifo_lots, avg_state, broker_qty)
+            _apply_split_group(group, g_broker, fifo_lots, avg_state, broker_qty)
             continue
 
         if tx.tx_type == "CORPORATE_ACTION":
@@ -447,6 +583,23 @@ def compute_portfolio_analytics(
                 price=tx.unit_price, currency=p_ccy, as_of=tx_date, source="last_tx"
             )
 
+        # Trading 212 Gross Total already embeds same-currency Currency conversion fee;
+        # avoid double-adding it to acquisition cost / subtracting it from sale proceeds.
+        unembedded_fee_base = fee_base
+        if tx.broker == "trading212":
+            fb = tx.raw_metadata.get("fee_breakdown") or {}
+            fx_fee_entry = fb.get("Currency conversion fee") if isinstance(fb, dict) else None
+            if (
+                isinstance(fx_fee_entry, dict)
+                and str(fx_fee_entry.get("currency") or "").upper() == tx.currency.upper()
+            ):
+                try:
+                    emb_amt = abs(Decimal(str(fx_fee_entry.get("amount") or "0")))
+                    emb_base = _convert(emb_amt, tx.currency, base_ccy, tx_date, fx_lookup)
+                    unembedded_fee_base = max(ZERO, fee_base - emb_base)
+                except Exception:
+                    pass
+
         if tx.tx_type in ("BUY", "STAKING_REWARD"):
             qty = abs(tx.quantity)
             if qty <= ZERO:
@@ -455,14 +608,18 @@ def compute_portfolio_analytics(
                 cost_base = ZERO
                 cost_native = ZERO
             else:
-                # Total acquisition cost includes buy fee (standard FIFO tax basis)
-                cost_base = gross_base + fee_base
+                # Total acquisition cost includes non-embedded buy fees (standard FIFO tax basis)
+                cost_base = gross_base + unembedded_fee_base
                 xirr_cashflows.append(CashflowPoint(tx_date, -cost_base))
                 if tx.original_amount is not None and tx.original_currency == asset.currency:
-                    fee_native = _convert(fee_base, base_ccy, asset.currency, tx_date, fx_lookup)
+                    fee_native = _convert(
+                        unembedded_fee_base, base_ccy, asset.currency, tx_date, fx_lookup
+                    )
                     cost_native = abs(tx.original_amount) + fee_native
                 elif tx.unit_price is not None and tx.price_currency == asset.currency:
-                    fee_native = _convert(fee_base, base_ccy, asset.currency, tx_date, fx_lookup)
+                    fee_native = _convert(
+                        unembedded_fee_base, base_ccy, asset.currency, tx_date, fx_lookup
+                    )
                     cost_native = qty * tx.unit_price + fee_native
                 else:
                     cost_native = _convert(cost_base, base_ccy, asset.currency, tx_date, fx_lookup)
@@ -486,7 +643,7 @@ def compute_portfolio_analytics(
             qty_to_sell = abs(tx.quantity)
             if qty_to_sell <= ZERO:
                 continue
-            net_proceeds_base = gross_base - fee_base
+            net_proceeds_base = gross_base - unembedded_fee_base
             xirr_cashflows.append(CashflowPoint(tx_date, net_proceeds_base))
             proceeds_per_share = net_proceeds_base / qty_to_sell
             fee_per_share = fee_base / qty_to_sell
@@ -542,6 +699,39 @@ def compute_portfolio_analytics(
                 remaining -= take
                 if lot.quantity <= EPS:
                     lots.popleft()
+
+            if remaining > EPS:
+                missing_proceeds = remaining * proceeds_per_share
+                unmatched_sells.append(
+                    {
+                        "tx_id": tx.id,
+                        "sold_at": tx.executed_at.isoformat(),
+                        "broker": tx.broker,
+                        "asset_id": tx.asset_id,
+                        "asset": _asset_display(asset),
+                        "asset_name": asset.name,
+                        "missing_qty": str(remaining.normalize()),
+                        "missing_proceeds_base": str(missing_proceeds.quantize(Decimal("0.01"))),
+                    }
+                )
+                data_warnings.append(
+                    {
+                        "code": "UNMATCHED_SELL",
+                        "severity": "warning",
+                        "broker": tx.broker,
+                        "asset": _asset_display(asset),
+                        "date": tx_date.isoformat(),
+                        "missing_qty": str(remaining.normalize()),
+                        "missing_proceeds_base": str(missing_proceeds.quantize(Decimal("0.01"))),
+                        "message": (
+                            f"Venta incompleta en {_asset_display(asset)} ({tx.broker}, "
+                            f"{tx_date.isoformat()}): faltan lotes de compra para "
+                            f"{remaining.normalize()} uds "
+                            f"({missing_proceeds.quantize(Decimal('0.01'))} {base_ccy} "
+                            "sin coste base)."
+                        ),
+                    }
+                )
 
     # Build open positions & valuation
     positions: list[PositionSummary] = []
@@ -603,6 +793,12 @@ def compute_portfolio_analytics(
             )
 
         fx_rate = fx_lookup(price_pt.currency.upper(), base_ccy, today)
+        pos_fx_pair = f"{price_pt.currency.upper()}/{base_ccy}"
+        pos_fx_missing = bool(
+            missing_fx_pairs is not None
+            and price_pt.currency.upper() != base_ccy
+            and pos_fx_pair in missing_fx_pairs
+        )
         mv_native = open_qty * price_pt.price
         mv_base = mv_native * fx_rate
 
@@ -659,6 +855,7 @@ def compute_portfolio_analytics(
                 realized_pnl_base=realized_by_asset[asset_id],
                 dividends_base=dividends_by_asset[asset_id],
                 fees_base=fees_by_asset[asset_id],
+                fx_missing=pos_fx_missing,
                 open_lots=list(lots),
             )
         )
@@ -735,6 +932,20 @@ def compute_portfolio_analytics(
         ],
     }
 
+    sorted_missing_fx = sorted(missing_fx_pairs) if missing_fx_pairs else []
+    for pair in sorted_missing_fx:
+        data_warnings.append(
+            {
+                "code": "MISSING_FX_RATE",
+                "severity": "warning",
+                "pair": pair,
+                "message": (
+                    f"Falta tipo de cambio para {pair}; se usó 1.0 provisionalmente. "
+                    "Sincroniza divisas desde Ajustes."
+                ),
+            }
+        )
+
     return EngineResult(
         base_currency=base_ccy,
         as_of=today,
@@ -748,6 +959,7 @@ def compute_portfolio_analytics(
         total_asset_return=total_asset_ret,
         total_fx_impact=total_fx_imp,
         total_dividends=total_dividends,
+        total_dividends_net=max(ZERO, total_dividends - total_dividend_taxes),
         total_interest=total_interest,
         total_fees=total_fees,
         total_taxes=total_taxes,
@@ -767,16 +979,20 @@ def compute_portfolio_analytics(
         diversification=diversification,
         computed_holdings_by_asset=computed_holdings_by_asset,
         computed_holdings_by_broker_asset=computed_holdings_by_broker_asset,
+        unmatched_sells=unmatched_sells,
+        missing_fx_pairs=sorted_missing_fx,
+        data_warnings=data_warnings,
     )
 
 
 def _apply_split_group(
     group: list[EngineTx],
+    target_broker: str,
     fifo_lots: dict[str, deque[FifoLot]],
     avg_state: dict[str, list[Decimal]],
     broker_qty: dict[str, dict[str, Decimal]],
 ) -> None:
-    """Apply same-asset splits or cross-ISIN reverse splits preserving exact cost basis."""
+    """Apply same-asset splits or cross-ISIN reverse splits scoped strictly to target_broker."""
     closes = [t for t in group if t.quantity < ZERO and t.asset_id]
     opens = [t for t in group if t.quantity > ZERO and t.asset_id]
     if not closes or not opens:
@@ -795,27 +1011,42 @@ def _apply_split_group(
     ratio = new_abs_qty / old_abs_qty
 
     if old_asset_id == new_asset_id:
-        # Same-asset forward/reverse split (e.g. SNDK 8:1, HON 1:2)
+        # Scale ONLY lots and holdings belonging to target_broker (never touch other brokers!)
+        delta_qty = ZERO
         for lot in fifo_lots[old_asset_id]:
-            lot.quantity *= ratio
-            # cost_basis_base & cost_basis_native stay identical!
-        avg_state[old_asset_id][0] *= ratio
-        for brk in list(broker_qty[old_asset_id].keys()):
-            broker_qty[old_asset_id][brk] *= ratio
+            if lot.broker == target_broker:
+                old_q = lot.quantity
+                lot.quantity *= ratio
+                delta_qty += lot.quantity - old_q
+        avg_state[old_asset_id][0] = max(ZERO, avg_state[old_asset_id][0] + delta_qty)
+        if target_broker in broker_qty[old_asset_id]:
+            broker_qty[old_asset_id][target_broker] *= ratio
     else:
-        # Cross-ISIN reverse split carryover (e.g. Amper ES0109260531 -> ES0109260291)
-        old_lots = fifo_lots[old_asset_id]
-        while old_lots:
-            lot = old_lots.popleft()
-            lot.quantity *= ratio
-            fifo_lots[new_asset_id].append(lot)
+        # Cross-ISIN reverse split carryover scoped strictly to target_broker
+        kept_old: deque[FifoLot] = deque()
+        moved_old_qty = ZERO
+        moved_cb = ZERO
+        moved_cn = ZERO
+        while fifo_lots[old_asset_id]:
+            lot = fifo_lots[old_asset_id].popleft()
+            if lot.broker == target_broker:
+                moved_old_qty += lot.quantity
+                moved_cb += lot.cost_basis_base
+                moved_cn += lot.cost_basis_native
+                lot.quantity *= ratio
+                fifo_lots[new_asset_id].append(lot)
+            else:
+                kept_old.append(lot)
+        fifo_lots[old_asset_id] = kept_old
 
-        o_qty, o_cb, o_cn = avg_state[old_asset_id]
-        avg_state[new_asset_id][0] += o_qty * ratio
-        avg_state[new_asset_id][1] += o_cb
-        avg_state[new_asset_id][2] += o_cn
-        avg_state[old_asset_id] = [ZERO, ZERO, ZERO]
+        avg_state[old_asset_id][0] = max(ZERO, avg_state[old_asset_id][0] - moved_old_qty)
+        avg_state[old_asset_id][1] = max(ZERO, avg_state[old_asset_id][1] - moved_cb)
+        avg_state[old_asset_id][2] = max(ZERO, avg_state[old_asset_id][2] - moved_cn)
+        avg_state[new_asset_id][0] += moved_old_qty * ratio
+        avg_state[new_asset_id][1] += moved_cb
+        avg_state[new_asset_id][2] += moved_cn
 
-        for brk, bq in list(broker_qty[old_asset_id].items()):
-            broker_qty[new_asset_id][brk] += bq * ratio
-            broker_qty[old_asset_id][brk] = ZERO
+        if target_broker in broker_qty[old_asset_id]:
+            moved_bq = broker_qty[old_asset_id][target_broker]
+            broker_qty[new_asset_id][target_broker] += moved_bq * ratio
+            broker_qty[old_asset_id][target_broker] = ZERO

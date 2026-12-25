@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.security import validate_byok_base_url
 from app.services.portfolio_tools import TOOL_DEFINITIONS, execute_portfolio_tool
 
 SYSTEM_PROMPT = (
@@ -219,7 +220,9 @@ async def _run_openai(
     base_url: str | None = None,
     owner_id: uuid.UUID | None = None,
 ) -> tuple[str, list[dict[str, Any]]]:
-    endpoint = (base_url or "https://api.openai.com/v1").rstrip("/") + "/chat/completions"
+    raw_base = (base_url or "https://api.openai.com/v1").strip()
+    safe_base = validate_byok_base_url(raw_base)
+    endpoint = f"{safe_base}/chat/completions"
     tools = [
         {
             "type": "function",
@@ -238,7 +241,7 @@ async def _run_openai(
     tool_log: list[dict[str, Any]] = []
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
-    async with httpx.AsyncClient(timeout=45.0) as client:
+    async with httpx.AsyncClient(timeout=45.0, follow_redirects=False) as client:
         for _ in range(MAX_TOOL_ROUNDS):
             payload = {"model": model, "messages": messages, "tools": tools}
             resp = await client.post(endpoint, headers=headers, json=payload)
