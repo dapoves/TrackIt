@@ -34,6 +34,10 @@ export default function App() {
   const qc = useQueryClient();
   const [activePage, setActivePage] = useState<AppPage>("inicio");
   const [importOpen, setImportOpen] = useState(false);
+  const [importContext, setImportContext] = useState<{
+    broker: string | null;
+    recommendedFromDate: string | null;
+  }>({ broker: null, recommendedFromDate: null });
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
   const [carteraBrokerFilter, setCarteraBrokerFilter] = useState<string>("");
   const [session, setSession] = useState<Session | null>(null);
@@ -152,6 +156,14 @@ export default function App() {
     setActivePage("inicio");
   }
 
+  function openImportModal(
+    broker: string | null = null,
+    recommendedFromDate: string | null = null,
+  ) {
+    setImportContext({ broker, recommendedFromDate });
+    setImportOpen(true);
+  }
+
   function handleSelectBrokerFromHome(broker: string) {
     setCarteraBrokerFilter(broker);
     setActivePage("cartera");
@@ -257,7 +269,7 @@ export default function App() {
         if (p !== "cartera") setCarteraBrokerFilter("");
         setActivePage(p);
       }}
-      onOpenImport={() => setImportOpen(true)}
+      onOpenImport={() => openImportModal()}
       theme={theme}
       baseCurrency={prefs.base_currency}
       userDisplayName={me?.display_name}
@@ -273,7 +285,8 @@ export default function App() {
           theme={theme}
           onSelectBroker={handleSelectBrokerFromHome}
           onNavigateSavings={() => setActivePage("ahorro")}
-          onOpenImport={() => setImportOpen(true)}
+          onNavigateConnections={() => setActivePage("ajustes")}
+          onOpenImport={() => openImportModal()}
         />
       )}
       {activePage === "ahorro" && <AhorroPage baseCurrency={prefs.base_currency} theme={theme} />}
@@ -297,10 +310,21 @@ export default function App() {
           onClaimedLegacy={async () => {
             await qc.invalidateQueries({ queryKey: ["auth-me"] });
           }}
+          onOpenImport={(broker, fromDate) =>
+            openImportModal(broker ?? null, fromDate ?? null)
+          }
         />
       )}
 
-      <ImportModal open={importOpen} onClose={() => setImportOpen(false)} />
+      <ImportModal
+        open={importOpen}
+        focusBroker={importContext.broker}
+        recommendedFromDate={importContext.recommendedFromDate}
+        onClose={() => {
+          setImportOpen(false);
+          setImportContext({ broker: null, recommendedFromDate: null });
+        }}
+      />
       <AssetDetailDrawer
         assetId={selectedAssetId}
         baseCurrency={prefs.base_currency}

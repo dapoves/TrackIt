@@ -274,6 +274,37 @@ export interface ImportPreviewResponse {
   warnings: string[];
 }
 
+export interface BrokerConnectionItem {
+  broker: string;
+  sync_mode: "manual" | "api_official" | "email_inbound" | "aggregator";
+  schedule: "manual" | "weekly" | "monthly" | "quarterly";
+  enabled: boolean;
+  notes: string | null;
+  supports_official_api: boolean;
+  is_connected: boolean;
+  freshness_status: "not_connected" | "up_to_date" | "due" | "error";
+  batch_count: number;
+  tx_count: number;
+  last_import_at: string | null;
+  last_synced_at: string | null;
+  last_event_at: string | null;
+  recommended_from_date: string | null;
+  days_since_import: number | null;
+  days_since_event: number | null;
+  next_due_at: string | null;
+  last_warnings_count: number;
+  last_error: string | null;
+}
+
+export interface ConnectionsResponse {
+  connections: BrokerConnectionItem[];
+  summary: {
+    connected_count: number;
+    due_count: number;
+    total_supported: number;
+  };
+}
+
 export interface PreferencesResponse {
   base_currency: string;
   default_benchmark: string;
@@ -493,6 +524,27 @@ export const api = {
       body: JSON.stringify({ merchant, category }),
     }),
   listImports: () => requestJson<ImportBatchItem[]>("/api/v1/imports"),
+  getConnections: () => requestJson<ConnectionsResponse>("/api/v1/connections"),
+  updateConnection: (
+    broker: string,
+    payload: {
+      schedule?: "manual" | "weekly" | "monthly" | "quarterly";
+      enabled?: boolean;
+      notes?: string | null;
+    },
+  ) =>
+    requestJson<{
+      broker: string;
+      sync_mode: string;
+      schedule: string;
+      enabled: boolean;
+      notes: string | null;
+      updated_at: string;
+    }>(`/api/v1/connections/${broker}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
   deleteImport: (batchId: string) =>
     requestJson<{ status: string }>(`/api/v1/imports/${batchId}`, { method: "DELETE" }),
   previewImport: (file: File) => {

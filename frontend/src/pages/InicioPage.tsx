@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowRight, Plus } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarClock, Plus } from "lucide-react";
 import { DotMatrixIcon } from "../components/DotMatrixIcon";
 import { PortfolioEvolutionChart } from "../components/PortfolioEvolutionChart";
 import { api } from "../lib/api";
@@ -17,6 +17,7 @@ interface InicioPageProps {
   theme: ThemeMode;
   onSelectBroker?: (broker: string) => void;
   onNavigateSavings?: () => void;
+  onNavigateConnections?: () => void;
   onOpenImport?: () => void;
 }
 
@@ -36,6 +37,7 @@ export function InicioPage({
   theme,
   onSelectBroker,
   onNavigateSavings,
+  onNavigateConnections,
   onOpenImport,
 }: InicioPageProps) {
   const overviewQ = useQuery({
@@ -50,6 +52,14 @@ export function InicioPage({
     queryKey: ["savings-summary-latest"],
     queryFn: () => api.getSavingsSummary(),
   });
+  const connectionsQ = useQuery({
+    queryKey: ["connections"],
+    queryFn: api.getConnections,
+    staleTime: 60_000,
+  });
+  const dueConnections = (connectionsQ.data?.connections ?? []).filter(
+    (c) => c.freshness_status === "due",
+  );
 
   const ov = overviewQ.data;
   const cashByBroker = ov?.cash_by_broker ?? {};
@@ -127,6 +137,27 @@ export function InicioPage({
 
   return (
     <div className="flex flex-col gap-6">
+      {dueConnections.length > 0 && (
+        <section className="surface-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-body-sm">
+          <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+            <CalendarClock className="h-4 w-4 shrink-0 text-light-on-surface-variant dark:text-dark-on-surface-variant" />
+            <span>
+              {dueConnections.length === 1
+                ? `Toca actualizar ${brokerLabel(dueConnections[0].broker)}.`
+                : `Toca actualizar ${dueConnections.length} plataformas (${dueConnections
+                    .map((c) => brokerLabel(c.broker))
+                    .join(", ")}).`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => (onNavigateConnections ? onNavigateConnections() : onOpenImport?.())}
+            className="pill-btn px-3 py-1"
+          >
+            Revisar
+          </button>
+        </section>
+      )}
       {(ov?.data_warnings ?? []).length > 0 && (
         <section
           role="alert"

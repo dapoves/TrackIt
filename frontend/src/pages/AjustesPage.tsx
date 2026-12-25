@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
+import { ConnectionsPanel } from "../components/ConnectionsPanel";
 import { SortableTh, type SortDir } from "../components/SortableTh";
 import { api, type PreferencesResponse } from "../lib/api";
 import { brokerLabel, formatShortDate } from "../lib/format";
@@ -27,6 +28,7 @@ interface AjustesPageProps {
   isAdmin?: boolean;
   legacyUnclaimedCount?: number;
   onClaimedLegacy?: () => Promise<void>;
+  onOpenImport?: (broker?: string | null, recommendedFromDate?: string | null) => void;
 }
 
 export function AjustesPage({
@@ -35,6 +37,7 @@ export function AjustesPage({
   isAdmin = false,
   legacyUnclaimedCount = 0,
   onClaimedLegacy,
+  onOpenImport,
 }: AjustesPageProps) {
   const qc = useQueryClient();
   const [syncDone, setSyncDone] = useState<string | null>(null);
@@ -136,6 +139,10 @@ export function AjustesPage({
       <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
         Ajustes
       </h1>
+
+      <ConnectionsPanel
+        onOpenImport={(broker, fromDate) => onOpenImport?.(broker, fromDate)}
+      />
 
       {/* Preferences & Sync */}
       <div className="grid gap-4 md:grid-cols-2">

@@ -1,5 +1,6 @@
 from app.models.ai import AIConversation, AIMessage, AIProviderKey, BetaInvite, MCPToken
 from app.models.asset import Asset
+from app.models.connection import BrokerConnection
 from app.models.import_batch import ImportBatch
 from app.models.market import FxRate, PriceHistory
 from app.models.portfolio import BrokerAccount, Portfolio
@@ -15,6 +16,7 @@ __all__ = [
     "BenchmarkHistory",
     "BetaInvite",
     "BrokerAccount",
+    "BrokerConnection",
     "CashSnapshotRecord",
     "FxRate",
     "ImportBatch",
