@@ -1,7 +1,8 @@
-export type ScheduleValue = "manual" | "weekly" | "monthly" | "quarterly";
+export type ScheduleValue = "manual" | "daily" | "weekly" | "monthly" | "quarterly";
 
-export const SCHEDULE_OPTIONS: { value: ScheduleValue; label: string }[] = [
+export const SCHEDULE_OPTIONS: { value: ScheduleValue; label: string; apiOnly?: boolean }[] = [
   { value: "manual", label: "Solo manual" },
+  { value: "daily", label: "Diaria", apiOnly: true },
   { value: "weekly", label: "Semanal" },
   { value: "monthly", label: "Mensual" },
   { value: "quarterly", label: "Trimestral" },

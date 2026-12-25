@@ -13,6 +13,7 @@ from app.parsers.base import (
 from app.parsers.utils import decode_statement_text, is_isin, parse_iso_utc, parse_plain_decimal
 
 REQUIRED_HEADERS = {"Action", "Time (UTC)", "Gross Total", "Currency (Gross Total)"}
+LEGACY_REQUIRED_HEADERS = {"Action", "Time", "Total", "Currency (Total)"}
 
 
 class Trading212Parser(BaseBrokerParser):
@@ -26,7 +27,7 @@ class Trading212Parser(BaseBrokerParser):
         text = decode_statement_text(content[:4096])
         first_line = text.splitlines()[0] if text.splitlines() else ""
         cols = {c.strip() for c in next(csv.reader([first_line]), [])}
-        return REQUIRED_HEADERS.issubset(cols)
+        return REQUIRED_HEADERS.issubset(cols) or LEGACY_REQUIRED_HEADERS.issubset(cols)
 
     def parse(self, content: bytes, filename: str) -> ParseResult:
         text = decode_statement_text(content)
@@ -47,7 +48,7 @@ class Trading212Parser(BaseBrokerParser):
                 skipped += 1
                 continue
 
-            raw_time = (row.get("Time (UTC)") or "").strip()
+            raw_time = (row.get("Time (UTC)") or row.get("Time") or "").strip()
             if not raw_time:
                 warnings.append(f"Row {idx}: missing timestamp, skipped.")
                 skipped += 1
@@ -60,13 +61,17 @@ class Trading212Parser(BaseBrokerParser):
             ext_id = (row.get("ID") or "").strip() or None
             notes = (row.get("Notes") or "").strip() or None
 
-            gross_raw = parse_plain_decimal(row.get("Gross Total"))
+            gross_raw = parse_plain_decimal(row.get("Gross Total") or row.get("Total"))
             if gross_raw is None:
                 warnings.append(f"Row {idx}: missing Gross Total for {action!r}, skipped.")
                 skipped += 1
                 continue
 
-            currency = (row.get("Currency (Gross Total)") or "EUR").strip().upper()
+            currency = (
+                (row.get("Currency (Gross Total)") or row.get("Currency (Total)") or "EUR")
+                .strip()
+                .upper()
+            )
             shares_raw = parse_plain_decimal(row.get("No. of shares"), Decimal("0")) or Decimal("0")
             unit_price = parse_plain_decimal(row.get("Price / share"))
             price_currency = (row.get("Currency (Price / share)") or "").strip().upper() or None

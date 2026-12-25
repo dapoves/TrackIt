@@ -277,10 +277,14 @@ export interface ImportPreviewResponse {
 export interface BrokerConnectionItem {
   broker: string;
   sync_mode: "manual" | "api_official" | "email_inbound" | "aggregator";
-  schedule: "manual" | "weekly" | "monthly" | "quarterly";
+  schedule: "manual" | "daily" | "weekly" | "monthly" | "quarterly";
   enabled: boolean;
   notes: string | null;
   supports_official_api: boolean;
+  has_credentials: boolean;
+  credential_hint: string | null;
+  has_pending_sync: boolean;
+  last_status: string | null;
   is_connected: boolean;
   freshness_status: "not_connected" | "up_to_date" | "due" | "error";
   batch_count: number;
@@ -294,6 +298,24 @@ export interface BrokerConnectionItem {
   next_due_at: string | null;
   last_warnings_count: number;
   last_error: string | null;
+}
+
+export interface Trading212SyncResponse {
+  status: "completed" | "processing";
+  broker: string;
+  inserted_count?: number;
+  duplicate_count?: number;
+  skipped_count?: number;
+  pending_report_id?: string;
+  report_status?: string;
+  message?: string;
+  warnings?: string[];
+  last_synced_at?: string;
+  account_summary?: {
+    currency?: string;
+    totalValue?: number;
+    cash?: { availableToTrade?: number; inPies?: number; reservedForOrders?: number };
+  };
 }
 
 export interface ConnectionsResponse {
@@ -528,7 +550,7 @@ export const api = {
   updateConnection: (
     broker: string,
     payload: {
-      schedule?: "manual" | "weekly" | "monthly" | "quarterly";
+      schedule?: "manual" | "daily" | "weekly" | "monthly" | "quarterly";
       enabled?: boolean;
       notes?: string | null;
     },
@@ -544,6 +566,31 @@ export const api = {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+    }),
+  saveTrading212Credentials: (payload: {
+    api_key: string;
+    api_secret: string;
+    environment: "live" | "demo";
+  }) =>
+    requestJson<{
+      broker: string;
+      sync_mode: string;
+      schedule: string;
+      has_credentials: boolean;
+      credential_hint: string | null;
+    }>("/api/v1/connections/trading212/credentials", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  disconnectTrading212Credentials: () =>
+    requestJson<{ broker: string; has_credentials: boolean; sync_mode: string }>(
+      "/api/v1/connections/trading212/credentials",
+      { method: "DELETE" },
+    ),
+  syncTrading212: () =>
+    requestJson<Trading212SyncResponse>("/api/v1/connections/trading212/sync", {
+      method: "POST",
     }),
   deleteImport: (batchId: string) =>
     requestJson<{ status: string }>(`/api/v1/imports/${batchId}`, { method: "DELETE" }),

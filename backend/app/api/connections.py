@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import BetaUser, owner_filter
+from app.core.security import check_rate_limit
 from app.db.session import get_db
 from app.models.connection import BrokerConnection
 from app.models.import_batch import ImportBatch
@@ -14,6 +15,12 @@ from app.models.portfolio import BrokerAccount, Portfolio
 from app.models.snapshot import CashSnapshotRecord, PositionSnapshotRecord
 from app.models.transaction import Transaction
 from app.parsers.base import BrokerType
+from app.services.trading212_sync import (
+    Trading212Env,
+    pack_trading212_credentials,
+    sync_trading212_connection,
+    verify_trading212_credentials,
+)
 
 router = APIRouter(prefix="/connections", tags=["connections"])
 
@@ -32,12 +39,13 @@ OFFICIAL_API_BROKERS: set[str] = {
 }
 
 SCHEDULE_DAYS: dict[str, int] = {
+    "daily": 1,
     "weekly": 7,
     "monthly": 30,
     "quarterly": 90,
 }
 
-ScheduleValue = Literal["manual", "weekly", "monthly", "quarterly"]
+ScheduleValue = Literal["manual", "daily", "weekly", "monthly", "quarterly"]
 SyncModeValue = Literal["manual", "api_official", "email_inbound", "aggregator"]
 
 
@@ -45,6 +53,12 @@ class ConnectionUpdateRequest(BaseModel):
     schedule: ScheduleValue | None = None
     enabled: bool | None = None
     notes: str | None = Field(default=None, max_length=300)
+
+
+class Trading212CredentialsRequest(BaseModel):
+    api_key: str = Field(..., min_length=4, max_length=300)
+    api_secret: str = Field(..., min_length=4, max_length=300)
+    environment: Trading212Env = "live"
 
 
 def _as_utc(dt: datetime | None) -> datetime | None:
@@ -165,7 +179,12 @@ async def list_connections(
         last_batch_status = latest_batch.status if latest_batch else None
         last_error = conn.last_error if conn else None
 
-        is_connected = batch_count > 0 or last_synced_at is not None
+        has_credentials = bool(conn and conn.credentials_encrypted)
+        credential_hint = conn.credential_hint if conn else None
+        has_pending_sync = bool(conn and conn.pending_sync_ref)
+        last_conn_status = conn.last_status if conn else None
+
+        is_connected = batch_count > 0 or last_synced_at is not None or has_credentials
         if is_connected:
             connected_count += 1
 
@@ -206,6 +225,10 @@ async def list_connections(
                 "enabled": enabled,
                 "notes": conn.notes if conn else None,
                 "supports_official_api": broker in OFFICIAL_API_BROKERS,
+                "has_credentials": has_credentials,
+                "credential_hint": credential_hint,
+                "has_pending_sync": has_pending_sync,
+                "last_status": last_conn_status,
                 "is_connected": is_connected,
                 "freshness_status": freshness_status,
                 "batch_count": batch_count,
@@ -286,3 +309,147 @@ async def update_connection(
         "notes": conn.notes,
         "updated_at": conn.updated_at.isoformat(),
     }
+
+
+@router.put("/trading212/credentials")
+async def save_trading212_credentials(
+    payload: Trading212CredentialsRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: BetaUser,
+) -> dict[str, Any]:
+    """Verify read-only Trading 212 API credentials live and store encrypted."""
+    check_rate_limit(f"t212-creds:{user.id or 'local'}", limit=10, window_sec=60.0)
+    try:
+        summary = await verify_trading212_credentials(
+            payload.api_key,
+            payload.api_secret,
+            payload.environment,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    encrypted, hint = pack_trading212_credentials(
+        payload.api_key,
+        payload.api_secret,
+        payload.environment,
+    )
+
+    broker = BrokerType.TRADING_212.value
+    conn = (
+        await db.execute(
+            select(BrokerConnection).where(
+                owner_filter(BrokerConnection.owner_id, user.id),
+                BrokerConnection.broker == broker,
+            )
+        )
+    ).scalar_one_or_none()
+
+    if conn is None:
+        conn = BrokerConnection(
+            owner_id=user.id,
+            broker=broker,
+            sync_mode="api_official",
+            schedule="daily",
+            enabled=True,
+            credentials_encrypted=encrypted,
+            credential_hint=hint,
+            pending_sync_ref=None,
+            last_status="connected",
+            last_error=None,
+        )
+        db.add(conn)
+    else:
+        conn.sync_mode = "api_official"
+        conn.credentials_encrypted = encrypted
+        conn.credential_hint = hint
+        conn.pending_sync_ref = None
+        conn.last_status = "connected"
+        conn.last_error = None
+        conn.enabled = True
+
+    await db.commit()
+    await db.refresh(conn)
+    return {
+        "broker": broker,
+        "sync_mode": conn.sync_mode,
+        "schedule": conn.schedule,
+        "has_credentials": True,
+        "credential_hint": conn.credential_hint,
+        "account_summary": summary,
+    }
+
+
+@router.delete("/trading212/credentials")
+async def disconnect_trading212_credentials(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: BetaUser,
+) -> dict[str, Any]:
+    """Remove encrypted Trading 212 API credentials without deleting imported transactions."""
+    broker = BrokerType.TRADING_212.value
+    conn = (
+        await db.execute(
+            select(BrokerConnection).where(
+                owner_filter(BrokerConnection.owner_id, user.id),
+                BrokerConnection.broker == broker,
+            )
+        )
+    ).scalar_one_or_none()
+
+    if conn is not None:
+        conn.credentials_encrypted = None
+        conn.credential_hint = None
+        conn.pending_sync_ref = None
+        conn.sync_mode = "manual"
+        conn.last_status = None
+        conn.last_error = None
+        if conn.schedule == "daily":
+            conn.schedule = "monthly"
+        await db.commit()
+
+    return {"broker": broker, "has_credentials": False, "sync_mode": "manual"}
+
+
+@router.post("/trading212/sync")
+async def sync_trading212(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: BetaUser,
+) -> dict[str, Any]:
+    """Pull Trading 212 CSV history via read-only API and commit idempotently."""
+    check_rate_limit(f"t212-sync:{user.id or 'local'}", limit=6, window_sec=60.0)
+    broker = BrokerType.TRADING_212.value
+    conn = (
+        await db.execute(
+            select(BrokerConnection).where(
+                owner_filter(BrokerConnection.owner_id, user.id),
+                BrokerConnection.broker == broker,
+            )
+        )
+    ).scalar_one_or_none()
+
+    if conn is None or not conn.credentials_encrypted:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Primero conecta tu clave API de solo lectura de Trading 212.",
+        )
+
+    try:
+        return await sync_trading212_connection(db, conn, user.id)
+    except ValueError as exc:
+        conn.last_status = "failed"
+        conn.last_error = str(exc)
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except Exception as exc:
+        conn.last_status = "failed"
+        conn.last_error = "Error inesperado al comunicarse con Trading 212."
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Error al comunicarse con Trading 212.",
+        ) from exc
