@@ -237,6 +237,9 @@ def _is_internal_transfer(tx: Transaction) -> bool:
     )
 
 
+_MONTH_KEY_RE = re.compile(r"^\d{4}-\d{2}$")
+
+
 async def build_savings_summary(
     db: AsyncSession,
     *,
@@ -279,9 +282,12 @@ async def build_savings_summary(
             monthly_series[m_key]["expenses"] += amt
 
     sorted_months = sorted(available_months, reverse=True)
-    selected_month = month if month in (None, "all") or month in available_months else (
-        sorted_months[0] if sorted_months else None
-    )
+    if month in (None, ""):
+        selected_month = sorted_months[0] if sorted_months else None
+    elif month == "all" or month in available_months or _MONTH_KEY_RE.fullmatch(month):
+        selected_month = month
+    else:
+        selected_month = sorted_months[0] if sorted_months else None
 
     income_total = Decimal("0")
     expense_total = Decimal("0")

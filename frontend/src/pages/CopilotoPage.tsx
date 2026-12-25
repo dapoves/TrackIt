@@ -23,16 +23,31 @@ const STARTER_PROMPTS = [
 ];
 
 const MCP_TOOLS = [
-  { name: "get_portfolio_overview", desc: "Patrimonio total, efectivo, XIRR y P&L" },
-  { name: "get_positions", desc: "Posiciones abiertas y cerradas (FIFO o Medio)" },
-  { name: "get_position_detail", desc: "Lotes FIFO y movimientos de un activo" },
-  { name: "get_realized_sales", desc: "Ventas realizadas por ejercicio fiscal" },
-  { name: "get_income_and_fees", desc: "Dividendos, intereses, impuestos y comisiones" },
-  { name: "get_diversification", desc: "Pesos por clase, bróker, divisa y top 15" },
-  { name: "get_savings_summary", desc: "Ingresos, gastos y tasa de ahorro" },
-  { name: "get_reconciliation", desc: "Cuadre frente a snapshots oficiales" },
-  { name: "export_portfolio_context", desc: "Snapshot Markdown o JSON completo" },
+  { name: "get_portfolio_overview", label: "Resumen", desc: "Patrimonio, efectivo y rentabilidad" },
+  { name: "get_positions", label: "Posiciones", desc: "Abiertas y cerradas (FIFO o Medio)" },
+  { name: "get_position_detail", label: "Detalle de activo", desc: "Compras y movimientos de un activo" },
+  { name: "get_realized_sales", label: "Ventas realizadas", desc: "Resultado por año fiscal" },
+  { name: "get_income_and_fees", label: "Dividendos e intereses", desc: "Cobros, impuestos y comisiones" },
+  { name: "get_diversification", label: "Diversificación", desc: "Pesos por clase, bróker y divisa" },
+  { name: "get_savings_summary", label: "Ahorro", desc: "Ingresos, gastos y tasa de ahorro" },
+  { name: "get_reconciliation", label: "Cuadre", desc: "Comparación con extractos oficiales" },
+  { name: "export_portfolio_context", label: "Resumen completo", desc: "Exportación Markdown o JSON" },
 ];
+
+const MCP_TOOL_LABELS: Record<string, string> = Object.fromEntries(
+  MCP_TOOLS.map((t) => [t.name, t.label]),
+);
+
+function providerLabel(id: string): string {
+  if (id === "gemini") return "Gemini";
+  if (id === "anthropic") return "Claude";
+  if (id === "openai") return "OpenAI";
+  return id;
+}
+
+function mcpToolLabel(name: string): string {
+  return MCP_TOOL_LABELS[name] ?? name;
+}
 
 interface CopilotoPageProps {
   baseCurrency?: string;
@@ -237,16 +252,11 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
       {/* Header + Segmented Tabs */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
-              Copiloto IA
-            </h1>
-            <span className="broker-badge">
-              {hasAnyKey ? `${configuredKeys.length} BYOK` : "Sin clave"}
-            </span>
-          </div>
-          <p className="mt-1 text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            Usa tus propias API keys (BYOK), conecta Claude o Gemini vía MCP o exporta tu cartera.
+          <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+            Copiloto IA
+          </h1>
+          <p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Pregunta sobre tu cartera, conecta una IA externa o exporta tus datos.
           </p>
         </div>
 
@@ -259,7 +269,7 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
             [
               { id: "chat", label: "Chat" },
               { id: "keys", label: "Claves API" },
-              { id: "mcp", label: "Servidor MCP" },
+              { id: "mcp", label: "Conexión MCP" },
               { id: "export", label: "Exportar" },
             ] as const
           ).map((t) => (
@@ -291,7 +301,7 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
               >
                 {providers.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.id === "gemini" ? "Gemini" : p.id === "anthropic" ? "Claude" : "OpenAI"}
+                    {providerLabel(p.id)}
                   </option>
                 ))}
               </select>
@@ -327,7 +337,9 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
                       className="min-w-0 flex-1 text-left"
                     >
                       <p className="truncate text-label-lg">{conv.title}</p>
-                      <p className="mt-0.5 font-mono text-mono-sm opacity-70">{conv.provider}</p>
+                      <p className="mt-0.5 text-body-sm opacity-70">
+                        {providerLabel(conv.provider)}
+                      </p>
                     </button>
                     <button
                       type="button"
@@ -359,13 +371,11 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
                     className="h-5 w-5 shrink-0 text-light-on-surface dark:text-dark-on-surface"
                   />
                   <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    Configura primero una API key de Gemini, Claude u OpenAI para chatear aquí, o
-                    usa <strong className="text-light-on-surface dark:text-dark-on-surface">Exportar</strong> /{" "}
-                    <strong className="text-light-on-surface dark:text-dark-on-surface">MCP</strong>.
+                    Añade una clave de Gemini, Claude u OpenAI para chatear aquí.
                   </p>
                 </div>
                 <button type="button" onClick={() => setTab("keys")} className="primary-btn">
-                  Configurar clave
+                  Añadir clave
                 </button>
               </div>
             )}
@@ -377,11 +387,10 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
                     <DotMatrixIcon variant="bot" className="h-6 w-6" />
                   </div>
                   <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
-                    Pregunta cualquier cosa sobre tu cartera
+                    Pregunta sobre tu cartera
                   </h2>
                   <p className="mt-1 max-w-md text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    El copiloto consulta tus posiciones reales, lotes FIFO, divisas, ahorro y
-                    dividendos mediante herramientas de solo lectura.
+                    Consulta tus posiciones, divisas, ahorro, dividendos e impuestos en tiempo real.
                   </p>
 
                   <div className="mt-6 grid w-full max-w-xl gap-2 sm:grid-cols-2">
@@ -418,7 +427,7 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
                           {msg.tool_calls_log.map((tc, i) => (
                             <span key={i} className="broker-badge">
-                              {tc.tool}
+                              {mcpToolLabel(tc.tool)}
                             </span>
                           ))}
                         </div>
@@ -457,7 +466,7 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
                 placeholder={
                   hasAnyKey
                     ? "Escribe tu pregunta sobre inversiones, ahorro o impuestos..."
-                    : "Añade una clave API en la pestaña Claves API para empezar"
+                    : "Añade una clave en «Claves API» para empezar"
                 }
                 disabled={!hasAnyKey || sendMsgMut.isPending}
                 className="control-pill-elevated flex-1 disabled:opacity-60"
@@ -485,10 +494,10 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
               </div>
               <div>
                 <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
-                  Añadir o actualizar clave (BYOK)
+                  Añadir clave API
                 </h2>
                 <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Se guarda cifrada con Fernet en Supabase. Nunca se devuelve en texto plano.
+                  Se guarda cifrada y nunca se muestra de nuevo.
                 </p>
               </div>
             </div>
@@ -563,7 +572,7 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
                 className="primary-btn"
               >
                 {saveKeyMut.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-                Guardar clave cifrada
+                Guardar clave
               </button>
               {keyFeedback && (
                 <p className="text-body-sm text-light-gain dark:text-dark-gain">{keyFeedback}</p>
@@ -578,7 +587,7 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
 
             {configuredKeys.length === 0 ? (
               <p className="surface-subtle p-6 text-center text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Todavía no has guardado ninguna clave BYOK.
+                Aún no hay claves configuradas.
               </p>
             ) : (
               <div className="space-y-2">
@@ -589,8 +598,8 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <p className="font-title text-title-md capitalize text-light-on-surface dark:text-dark-on-surface">
-                          {k.provider}
+                        <p className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
+                          {providerLabel(k.provider)}
                         </p>
                         <span className="broker-badge">{k.key_hint}</span>
                       </div>
@@ -624,10 +633,10 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
                 </div>
                 <div>
                   <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
-                    Tokens personales MCP
+                    Tokens de acceso
                   </h2>
                   <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    Almacenados solo como hash SHA-256. Revocables al instante.
+                    Puedes revocarlos en cualquier momento.
                   </p>
                 </div>
               </div>
@@ -704,7 +713,7 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
             <section className="surface-card space-y-4 p-6">
               <div className="flex items-center justify-between">
                 <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
-                  Configuración para Claude / Gemini
+                  Configuración
                 </h2>
                 <button
                   type="button"
@@ -719,21 +728,20 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
                 {mcpSnippet}
               </pre>
               <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Endpoint JSON-RPC 2.0 activo en <code className="font-mono">/api/v1/mcp</code>.
-                Solo expone herramientas de lectura.
+                Acceso de solo lectura a tus datos.
               </p>
             </section>
           </div>
 
           <section className="surface-card p-6">
             <h3 className="mb-3 font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
-              Herramientas expuestas ({MCP_TOOLS.length})
+              Qué puede consultar ({MCP_TOOLS.length})
             </h3>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {MCP_TOOLS.map((tool) => (
                 <div key={tool.name} className="surface-subtle p-3">
-                  <p className="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface">
-                    {tool.name}
+                  <p className="font-label text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                    {tool.label}
                   </p>
                   <p className="mt-1 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                     {tool.desc}
@@ -751,11 +759,10 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
-                Exportar contexto para cualquier IA
+                Exportar tus datos
               </h2>
               <p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Genera una foto completa de tu cartera lista para pegar en ChatGPT, Claude o
-                Gemini web sin necesidad de API keys.
+                Genera un resumen listo para pegar en ChatGPT, Claude o Gemini.
               </p>
             </div>
 
@@ -784,7 +791,7 @@ export function CopilotoPage({ baseCurrency = "EUR" }: CopilotoPageProps) {
                 className="primary-btn"
               >
                 {exportMut.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-                Generar snapshot
+                Generar resumen
               </button>
             </div>
           </div>

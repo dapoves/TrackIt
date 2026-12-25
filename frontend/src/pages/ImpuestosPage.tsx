@@ -149,7 +149,7 @@ export function ImpuestosPage({ baseCurrency }: ImpuestosPageProps) {
             Impuestos
           </h1>
           <p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            Resumen fiscal orientativo basado en contabilidad FIFO.
+            Cálculo orientativo FIFO.
           </p>
         </div>
 
@@ -157,19 +157,20 @@ export function ImpuestosPage({ baseCurrency }: ImpuestosPageProps) {
           <select
             value={year}
             onChange={(e) => setYear(e.target.value)}
-            aria-label="Seleccionar ejercicio fiscal"
+            aria-label="Seleccionar año"
             className="control-pill"
           >
-            <option value="2026">Ejercicio 2026</option>
-            <option value="2025">Ejercicio 2025</option>
-            <option value="2024">Ejercicio 2024</option>
-            <option value="all">Todos los años</option>
+            <option value="2026">2026</option>
+            <option value="2025">2025</option>
+            <option value="2024">2024</option>
+            <option value="all">Todo</option>
           </select>
 
           <button
             type="button"
+            disabled={sortedSales.length === 0}
             onClick={exportCsv}
-            className="control-pill inline-flex items-center gap-2 hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high"
+            className="control-pill inline-flex items-center gap-2 hover:bg-light-surface-container-low disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-dark-surface-container-high"
           >
             <Download className="h-3.5 w-3.5" />
             <span>Exportar CSV</span>
@@ -184,9 +185,9 @@ export function ImpuestosPage({ baseCurrency }: ImpuestosPageProps) {
         className="flex flex-wrap items-center gap-6 border-b border-light-outline-variant dark:border-dark-outline-variant"
       >
         {[
-          { id: "resumen", label: "Resumen Renta" },
-          { id: "ventas", label: "Ventas (FIFO)" },
-          { id: "dividendos", label: "Dividendos e Intereses" },
+          { id: "resumen", label: "Resumen" },
+          { id: "ventas", label: "Ventas" },
+          { id: "dividendos", label: "Dividendos e intereses" },
         ].map((t) => (
           <button
             key={t.id}
@@ -208,14 +209,11 @@ export function ImpuestosPage({ baseCurrency }: ImpuestosPageProps) {
       {tab === "resumen" && (
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <article className="surface-card flex h-full flex-col justify-between gap-4 p-6">
-            <header className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
-                <DotMatrixIcon variant="tax" />
-                <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Plusvalías / pérdidas (FIFO)
-                </h2>
-              </div>
-              <span className="broker-badge">FIFO</span>
+            <header className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+              <DotMatrixIcon variant="tax" />
+              <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Resultado ventas
+              </h2>
             </header>
             <div className="flex flex-col gap-1">
               <p
@@ -224,50 +222,52 @@ export function ImpuestosPage({ baseCurrency }: ImpuestosPageProps) {
                 {formatMoney(realizedQ.data?.total_realized_pnl, baseCurrency, true)}
               </p>
               <p className="text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                {realizedQ.data?.count ?? 0} lotes vendidos
+                {realizedQ.data?.count ?? 0}{" "}
+                {(realizedQ.data?.count ?? 0) === 1 ? "venta" : "ventas"} · FIFO
               </p>
             </div>
           </article>
 
           <article className="surface-card flex h-full flex-col justify-between gap-4 p-6">
-            <header className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
-                <DotMatrixIcon variant="dividend" />
-                <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Dividendos acumulados
-                </h2>
-              </div>
-              <span className="broker-badge">DIV</span>
+            <header className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+              <DotMatrixIcon variant="dividend" />
+              <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Dividendos
+              </h2>
             </header>
-            <p className="font-headline text-headline-lg tabular-nums text-light-gain dark:text-dark-gain">
-              {formatMoney(incomeQ.data?.totals.dividends, baseCurrency)}
-            </p>
+            <div className="flex flex-col gap-1">
+              <p className="font-headline text-headline-lg tabular-nums text-light-gain dark:text-dark-gain">
+                {formatMoney(incomeQ.data?.totals.dividends, baseCurrency)}
+              </p>
+              <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Total histórico
+              </p>
+            </div>
           </article>
 
           <article className="surface-card flex h-full flex-col justify-between gap-4 p-6">
-            <header className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
-                <DotMatrixIcon variant="interest" />
-                <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Intereses
-                </h2>
-              </div>
-              <span className="broker-badge">INT</span>
+            <header className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+              <DotMatrixIcon variant="interest" />
+              <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Intereses
+              </h2>
             </header>
-            <p className="font-headline text-headline-lg tabular-nums text-light-on-surface dark:text-dark-on-surface">
-              {formatMoney(incomeQ.data?.totals.interest, baseCurrency)}
-            </p>
+            <div className="flex flex-col gap-1">
+              <p className="font-headline text-headline-lg tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                {formatMoney(incomeQ.data?.totals.interest, baseCurrency)}
+              </p>
+              <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Total histórico
+              </p>
+            </div>
           </article>
 
           <article className="surface-card flex h-full flex-col justify-between gap-4 p-6">
-            <header className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
-                <DotMatrixIcon variant="fees" />
-                <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Retenciones / Comisiones
-                </h2>
-              </div>
-              <span className="broker-badge">RET</span>
+            <header className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+              <DotMatrixIcon variant="fees" />
+              <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Impuestos
+              </h2>
             </header>
             <div className="flex flex-col gap-1">
               <p className="font-headline text-headline-lg tabular-nums text-light-on-surface dark:text-dark-on-surface">
@@ -290,7 +290,7 @@ export function ImpuestosPage({ baseCurrency }: ImpuestosPageProps) {
                 <SortableTh label="Bróker" sortKey="broker" activeKey={saleSortKey} direction={saleSortDir} onSort={onSortSales} />
                 <SortableTh label="Compra" sortKey="acquired_at" activeKey={saleSortKey} direction={saleSortDir} onSort={onSortSales} />
                 <SortableTh label="Venta" sortKey="sold_at" activeKey={saleSortKey} direction={saleSortDir} onSort={onSortSales} />
-                <SortableTh label="Cant." sortKey="quantity" activeKey={saleSortKey} direction={saleSortDir} onSort={onSortSales} align="right" />
+                <SortableTh label="Cantidad" sortKey="quantity" activeKey={saleSortKey} direction={saleSortDir} onSort={onSortSales} align="right" />
                 <SortableTh label="Coste" sortKey="cost_basis_base" activeKey={saleSortKey} direction={saleSortDir} onSort={onSortSales} align="right" />
                 <SortableTh label="Ingreso neto" sortKey="proceeds_base" activeKey={saleSortKey} direction={saleSortDir} onSort={onSortSales} align="right" />
                 <SortableTh label="Resultado" sortKey="realized_pnl_base" activeKey={saleSortKey} direction={saleSortDir} onSort={onSortSales} align="right" className="pr-5" />
@@ -311,7 +311,9 @@ export function ImpuestosPage({ baseCurrency }: ImpuestosPageProps) {
                     </p>
                   </td>
                   <td className="px-3 py-3">
-                    <span className="broker-badge">{brokerShort(s.broker)}</span>
+                    <span className="broker-badge" title={brokerLabel(s.broker)}>
+                      {brokerShort(s.broker)}
+                    </span>
                   </td>
                   <td className="px-3 py-3 font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
                     {formatShortDate(s.acquired_at)}
@@ -335,53 +337,73 @@ export function ImpuestosPage({ baseCurrency }: ImpuestosPageProps) {
                   </td>
                 </tr>
               ))}
+              {sortedSales.length === 0 && !realizedQ.isLoading && (
+                <tr>
+                  <td
+                    colSpan={8}
+                    className="px-5 py-10 text-center text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  >
+                    No hay ventas registradas en este periodo.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
       )}
 
       {tab === "dividendos" && (
-        <div className="surface-card overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="border-b border-light-outline-variant bg-light-surface-container-low/60 dark:border-dark-outline-variant dark:bg-dark-surface-container-high/40">
-                <SortableTh label="Bróker" sortKey="broker" activeKey={divSortKey} direction={divSortDir} onSort={onSortDivs} className="pl-5" />
-                <SortableTh label="Dividendos" sortKey="dividends" activeKey={divSortKey} direction={divSortDir} onSort={onSortDivs} align="right" />
-                <SortableTh label="Intereses" sortKey="interest" activeKey={divSortKey} direction={divSortDir} onSort={onSortDivs} align="right" />
-                <SortableTh label="Impuestos" sortKey="taxes" activeKey={divSortKey} direction={divSortDir} onSort={onSortDivs} align="right" />
-                <SortableTh label="Comisiones" sortKey="fees" activeKey={divSortKey} direction={divSortDir} onSort={onSortDivs} align="right" className="pr-5" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-              {sortedDivRows.map((vals) => (
-                <tr
-                  key={vals.broker}
-                  className="transition-colors duration-state-change hover:bg-light-surface-container-low/70 dark:hover:bg-dark-surface-container-high/50"
-                >
-                  <td className="px-5 py-3.5">
-                    <div className="flex items-center gap-2.5">
-                      <span className="broker-badge">{brokerShort(vals.broker)}</span>
-                      <span className="text-body-md text-light-on-surface dark:text-dark-on-surface">
-                        {brokerLabel(vals.broker)}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-3 py-3.5 text-right text-body-md tabular-nums text-light-gain dark:text-dark-gain">
-                    {formatMoney(vals.dividends, baseCurrency)}
-                  </td>
-                  <td className="px-3 py-3.5 text-right text-body-md tabular-nums text-light-on-surface dark:text-dark-on-surface">
-                    {formatMoney(vals.interest, baseCurrency)}
-                  </td>
-                  <td className="px-3 py-3.5 text-right text-body-md tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    {formatMoney(vals.taxes, baseCurrency)}
-                  </td>
-                  <td className="px-5 py-3.5 text-right text-body-md tabular-nums text-light-loss dark:text-dark-loss">
-                    {formatMoney(vals.fees, baseCurrency)}
-                  </td>
+        <div className="flex flex-col gap-2">
+          <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Importes acumulados de todo el historial.
+          </p>
+          <div className="surface-card overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-light-outline-variant bg-light-surface-container-low/60 dark:border-dark-outline-variant dark:bg-dark-surface-container-high/40">
+                  <SortableTh label="Bróker" sortKey="broker" activeKey={divSortKey} direction={divSortDir} onSort={onSortDivs} className="pl-5" />
+                  <SortableTh label="Dividendos" sortKey="dividends" activeKey={divSortKey} direction={divSortDir} onSort={onSortDivs} align="right" />
+                  <SortableTh label="Intereses" sortKey="interest" activeKey={divSortKey} direction={divSortDir} onSort={onSortDivs} align="right" />
+                  <SortableTh label="Impuestos" sortKey="taxes" activeKey={divSortKey} direction={divSortDir} onSort={onSortDivs} align="right" />
+                  <SortableTh label="Comisiones" sortKey="fees" activeKey={divSortKey} direction={divSortDir} onSort={onSortDivs} align="right" className="pr-5" />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                {sortedDivRows.map((vals) => (
+                  <tr
+                    key={vals.broker}
+                    className="transition-colors duration-state-change hover:bg-light-surface-container-low/70 dark:hover:bg-dark-surface-container-high/50"
+                  >
+                    <td className="px-5 py-3.5 text-body-md text-light-on-surface dark:text-dark-on-surface">
+                      {brokerLabel(vals.broker)}
+                    </td>
+                    <td className="px-3 py-3.5 text-right text-body-md tabular-nums text-light-gain dark:text-dark-gain">
+                      {formatMoney(vals.dividends, baseCurrency)}
+                    </td>
+                    <td className="px-3 py-3.5 text-right text-body-md tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                      {formatMoney(vals.interest, baseCurrency)}
+                    </td>
+                    <td className="px-3 py-3.5 text-right text-body-md tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      {formatMoney(vals.taxes, baseCurrency)}
+                    </td>
+                    <td className="px-5 py-3.5 text-right text-body-md tabular-nums text-light-loss dark:text-dark-loss">
+                      {formatMoney(vals.fees, baseCurrency)}
+                    </td>
+                  </tr>
+                ))}
+                {sortedDivRows.length === 0 && !incomeQ.isLoading && (
+                  <tr>
+                    <td
+                      colSpan={5}
+                      className="px-5 py-10 text-center text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                    >
+                      Sin dividendos ni intereses registrados.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>

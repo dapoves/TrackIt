@@ -1,3 +1,5 @@
+import { supabase } from "./supabase";
+
 export interface OverviewResponse {
   base_currency: string;
   as_of: string;
@@ -382,17 +384,44 @@ export function setAuthTokenGetter(getter: (() => string | null) | null) {
   authTokenGetter = getter;
 }
 
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const token = authTokenGetter?.() ?? null;
-  const headers = new Headers(init?.headers);
+function buildHeaders(baseHeaders: HeadersInit | undefined, token: string | null): Headers {
+  const headers = new Headers(baseHeaders);
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
+  return headers;
+}
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  let token = authTokenGetter?.() ?? null;
+  if (!token && supabase) {
+    const { data } = await supabase.auth.getSession();
+    token = data.session?.access_token ?? null;
+  }
   const target = url.startsWith("http") ? url : `${API_BASE}${url}`;
-  const res = await fetch(target, { ...init, headers });
+  let res = await fetch(target, { ...init, headers: buildHeaders(init?.headers, token) });
+  if (res.status === 401 && supabase) {
+    const { data } = await supabase.auth.refreshSession();
+    const refreshedToken = data.session?.access_token ?? null;
+    if (refreshedToken) {
+      res = await fetch(target, {
+        ...init,
+        headers: buildHeaders(init?.headers, refreshedToken),
+      });
+    }
+  }
   if (!res.ok) {
     const body = await res.text();
-    throw new Error(body || `HTTP ${res.status}`);
+    let detail: string | undefined;
+    try {
+      const parsed = JSON.parse(body) as { detail?: unknown };
+      if (typeof parsed?.detail === "string" && parsed.detail.trim()) {
+        detail = parsed.detail.trim();
+      }
+    } catch {
+      // Non-JSON error body; fall back to raw text.
+    }
+    throw new Error(detail ? `HTTP ${res.status}: ${detail}` : body || `HTTP ${res.status}`);
   }
   return res.json() as Promise<T>;
 }

@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { SortableTh, type SortDir } from "../components/SortableTh";
 import { api, type PreferencesResponse } from "../lib/api";
-import { brokerLabel, brokerShort, formatShortDate } from "../lib/format";
+import { brokerLabel, formatShortDate } from "../lib/format";
 
 type BatchSortKey =
   | "created_at"
@@ -133,14 +133,9 @@ export function AjustesPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
-          Ajustes e Importaciones
-        </h1>
-        <p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-          Preferencias de cartera, sincronización de mercado e historial de extractos.
-        </p>
-      </div>
+      <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+        Ajustes
+      </h1>
 
       {/* Preferences & Sync */}
       <div className="grid gap-4 md:grid-cols-2">
@@ -166,7 +161,7 @@ export function AjustesPage({
 
           <label className="block text-body-sm">
             <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Índice de referencia por defecto (Inicio)
+              Índice de referencia
             </span>
             <select
               value={prefs.default_benchmark}
@@ -188,8 +183,7 @@ export function AjustesPage({
               Datos de mercado
             </h2>
             <p className="mt-1.5 text-body-sm leading-relaxed text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Actualiza las cotizaciones diarias, tipos de cambio del BCE y los índices de
-              referencia en la caché local.
+              Actualiza precios, divisas e índices de referencia.
             </p>
           </div>
 
@@ -208,7 +202,7 @@ export function AjustesPage({
               ) : (
                 <RefreshCw className="h-4 w-4" />
               )}
-              Sincronizar precios y divisas
+              Actualizar datos
             </button>
             {syncDone && (
               <p className="flex items-center gap-1.5 text-body-sm text-light-on-surface dark:text-dark-on-surface">
@@ -225,11 +219,10 @@ export function AjustesPage({
         <div className="surface-card flex flex-col gap-3 p-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
-              Datos locales detectados ({legacyUnclaimedCount})
+              Vincular datos previos ({legacyUnclaimedCount})
             </h2>
             <p className="mt-1 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Vincula tus carteras, reglas, claves IA y tokens creados antes del modo multiusuario a
-              tu cuenta actual.
+              Pasa a tu cuenta las carteras, reglas y claves creadas antes del acceso multiusuario.
             </p>
             {claimDone && (
               <p className="mt-1.5 flex items-center gap-1.5 text-body-sm text-light-on-surface dark:text-dark-on-surface">
@@ -253,50 +246,65 @@ export function AjustesPage({
       {/* Beta Invites (Admin only) */}
       {isAdmin && (
         <div className="surface-card overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant px-6 py-4 dark:border-dark-outline-variant">
-            <div className="flex items-center gap-2">
-              <KeyRound className="h-4 w-4 text-light-on-surface-variant dark:text-dark-on-surface-variant" />
-              <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
-                Invitaciones Beta
-              </h2>
-            </div>
-            <span className="broker-badge">Solo administradores</span>
+          <div className="flex items-center gap-2 border-b border-light-outline-variant px-6 py-4 dark:border-dark-outline-variant">
+            <KeyRound className="h-4 w-4 text-light-on-surface-variant dark:text-dark-on-surface-variant" />
+            <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
+              Invitaciones
+            </h2>
           </div>
 
           <div className="border-b border-light-outline-variant p-6 dark:border-dark-outline-variant">
-            <div className="grid gap-3 md:grid-cols-12">
-              <input
-                type="email"
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-                placeholder="Email (opcional, restringe el código)"
-                className="rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2 text-body-sm text-light-on-surface outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface md:col-span-4"
-              />
-              <input
-                type="text"
-                value={inviteNote}
-                onChange={(e) => setInviteNote(e.target.value)}
-                placeholder="Nota (ej. Juan, grupo uni)"
-                className="rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2 text-body-sm text-light-on-surface outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface md:col-span-3"
-              />
-              <input
-                type="number"
-                min={1}
-                max={50}
-                value={inviteMaxUses}
-                onChange={(e) => setInviteMaxUses(Math.max(1, Number(e.target.value) || 1))}
-                title="Usos máximos"
-                className="rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3 py-2 font-mono text-body-sm text-light-on-surface outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface md:col-span-1"
-              />
-              <input
-                type="number"
-                min={1}
-                max={365}
-                value={inviteDays}
-                onChange={(e) => setInviteDays(Math.max(1, Number(e.target.value) || 30))}
-                title="Días de validez"
-                className="rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3 py-2 font-mono text-body-sm text-light-on-surface outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface md:col-span-1"
-              />
+            <div className="grid items-end gap-3 md:grid-cols-12">
+              <label className="block text-body-sm md:col-span-4">
+                <span className="mb-1 block text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Email (opcional)
+                </span>
+                <input
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="usuario@email.com"
+                  className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2 text-body-sm text-light-on-surface outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface"
+                />
+              </label>
+              <label className="block text-body-sm md:col-span-3">
+                <span className="mb-1 block text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Nota (opcional)
+                </span>
+                <input
+                  type="text"
+                  value={inviteNote}
+                  onChange={(e) => setInviteNote(e.target.value)}
+                  placeholder="Nombre o grupo"
+                  className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2 text-body-sm text-light-on-surface outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface"
+                />
+              </label>
+              <label className="block text-body-sm md:col-span-1">
+                <span className="mb-1 block text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Usos
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={inviteMaxUses}
+                  onChange={(e) => setInviteMaxUses(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3 py-2 font-mono text-body-sm text-light-on-surface outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface"
+                />
+              </label>
+              <label className="block text-body-sm md:col-span-1">
+                <span className="mb-1 block text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Días
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={inviteDays}
+                  onChange={(e) => setInviteDays(Math.max(1, Number(e.target.value) || 30))}
+                  className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3 py-2 font-mono text-body-sm text-light-on-surface outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface"
+                />
+              </label>
               <button
                 type="button"
                 disabled={createInviteMut.isPending}
@@ -311,9 +319,6 @@ export function AjustesPage({
                 Generar código
               </button>
             </div>
-            <p className="mt-2 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Los campos numéricos indican usos máximos (por defecto 1) y caducidad en días (30).
-            </p>
           </div>
 
           <div className="overflow-x-auto">
@@ -412,7 +417,17 @@ export function AjustesPage({
                     );
                   })
                 )}
-              </tbody>
+                {sortedBatches.length === 0 && !importsQ.isLoading && (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="px-6 py-8 text-center text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  >
+                    Aún no has importado ningún extracto.
+                  </td>
+                </tr>
+              )}
+            </tbody>
             </table>
           </div>
         </div>
@@ -422,7 +437,7 @@ export function AjustesPage({
       <div className="surface-card overflow-hidden">
         <div className="border-b border-light-outline-variant px-6 py-4 dark:border-dark-outline-variant">
           <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
-            Historial de lotes importados
+            Extractos importados
           </h2>
         </div>
 
@@ -435,7 +450,7 @@ export function AjustesPage({
                 <SortableTh label="Archivo" sortKey="source_filename" activeKey={sortKey} direction={sortDir} onSort={onSort} />
                 <SortableTh label="Nuevos" sortKey="inserted_count" activeKey={sortKey} direction={sortDir} onSort={onSort} align="right" />
                 <SortableTh label="Omitidos" sortKey="skipped_count" activeKey={sortKey} direction={sortDir} onSort={onSort} align="right" />
-                <SortableTh label="Snaps" sortKey="snapshot_count" activeKey={sortKey} direction={sortDir} onSort={onSort} align="right" />
+                <SortableTh label="Snapshots" sortKey="snapshot_count" activeKey={sortKey} direction={sortDir} onSort={onSort} align="right" />
                 <th className="px-6 py-3 text-right font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   Acción
                 </th>
@@ -450,13 +465,8 @@ export function AjustesPage({
                   <td className="px-6 py-3 font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
                     {formatShortDate(b.created_at)}
                   </td>
-                  <td className="px-3 py-3">
-                    <div className="flex items-center gap-2">
-                      <span className="broker-badge">{brokerShort(b.broker)}</span>
-                      <span className="text-body-md text-light-on-surface dark:text-dark-on-surface">
-                        {brokerLabel(b.broker)}
-                      </span>
-                    </div>
+                  <td className="px-3 py-3 text-body-md text-light-on-surface dark:text-dark-on-surface">
+                    {brokerLabel(b.broker)}
                   </td>
                   <td className="max-w-[200px] truncate px-3 py-3 font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                     {b.source_filename}
@@ -487,6 +497,16 @@ export function AjustesPage({
                   </td>
                 </tr>
               ))}
+              {sortedBatches.length === 0 && !importsQ.isLoading && (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="px-6 py-8 text-center text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  >
+                    Aún no has importado ningún extracto.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

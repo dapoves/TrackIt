@@ -13,6 +13,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { ChartTooltip, type ChartTooltipEntry } from "../components/ChartTooltip";
 import { DotMatrixIcon } from "../components/DotMatrixIcon";
 import { PortfolioEvolutionChart } from "../components/PortfolioEvolutionChart";
 import { SortableTh, type SortDir } from "../components/SortableTh";
@@ -23,7 +24,9 @@ import {
   brokerLabel,
   brokerShort,
   deltaTone,
+  formatChartAxisDate,
   formatMoney,
+  formatMonthLabel,
   formatNumber,
   formatPct,
 } from "../lib/format";
@@ -149,6 +152,17 @@ export function CarteraPage({
   const ov = overviewQ.data;
   const openCount = posQ.data?.positions.length ?? 0;
   const headerPnl = method === "fifo" ? ov?.total_unrealized_pnl_fifo : ov?.total_unrealized_pnl_avg;
+  const rawIncomeMonths = (incQ.data?.by_month ?? []).slice(-12);
+  const incomeSpansMultipleYears =
+    rawIncomeMonths.length >= 2 &&
+    rawIncomeMonths[0].month.slice(0, 4) !==
+      rawIncomeMonths[rawIncomeMonths.length - 1].month.slice(0, 4);
+  const incomeChartData = rawIncomeMonths.map((m) => ({
+    fullMonth: m.month,
+    Dividendos: Number(m.dividends),
+    Intereses: Number(m.interest),
+  }));
+  const reconItems = reconQ.data?.items ?? [];
 
   return (
     <div className="flex flex-col gap-6">
@@ -160,19 +174,24 @@ export function CarteraPage({
               Cartera
             </h1>
             <p className="mt-0.5 text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Valor invertido: {formatMoney(ov?.total_market_value, baseCurrency)} · {openCount}{" "}
-              posiciones abiertas
+              {tab === "posiciones"
+                ? `${formatMoney(ov?.total_market_value, baseCurrency)} invertidos · ${openCount === 1 ? "1 posición" : `${openCount} posiciones`}`
+                : openCount === 1
+                  ? "1 posición abierta"
+                  : `${openCount} posiciones abiertas`}
             </p>
           </div>
 
-          <div className="sm:text-right">
-            <span className="block font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Retorno total ({method.toUpperCase()})
-            </span>
-            <span className={`font-headline text-title-lg tabular-nums ${deltaTone(headerPnl)}`}>
-              {formatMoney(headerPnl, baseCurrency, true)} ({formatPct(ov?.total_unrealized_pct)})
-            </span>
-          </div>
+          {tab === "posiciones" && (
+            <div className="sm:text-right">
+              <span className="block font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Retorno ({method === "fifo" ? "FIFO" : "Medio"})
+              </span>
+              <span className={`font-headline text-title-lg tabular-nums ${deltaTone(headerPnl)}`}>
+                {formatMoney(headerPnl, baseCurrency, true)} ({formatPct(ov?.total_unrealized_pct)})
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Underline Tabs */}
@@ -248,7 +267,7 @@ export function CarteraPage({
                 <option value="">Todos los brókers</option>
                 {uniqueBrokers.map((b) => (
                   <option key={b} value={b}>
-                    {brokerLabel(b)} ({brokerShort(b)})
+                    {brokerLabel(b)}
                   </option>
                 ))}
               </select>
@@ -327,10 +346,10 @@ export function CarteraPage({
                   <SortableTh label="Activo" sortKey="name" activeKey={sortKey} direction={sortDir} onSort={handleSort} className="pl-5" />
                   <SortableTh label="Precio" sortKey="price" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" />
                   <SortableTh label="Cantidad" sortKey="quantity" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" />
-                  <SortableTh label={`Coste (${method.toUpperCase()})`} sortKey="cost" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" />
-                  <SortableTh label={`Valor (${baseCurrency})`} sortKey="value" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" />
-                  <SortableTh label={variationMode === "daily" ? "Hoy (€)" : "Total (€)"} sortKey="delta_amt" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" />
-                  <SortableTh label={variationMode === "daily" ? "Hoy (%)" : "Total (%)"} sortKey="delta_pct" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" />
+                  <SortableTh label="Coste" sortKey="cost" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" />
+                  <SortableTh label="Valor" sortKey="value" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" />
+                  <SortableTh label={variationMode === "daily" ? "Hoy" : "Total"} sortKey="delta_amt" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" />
+                  <SortableTh label={variationMode === "daily" ? "Hoy %" : "Total %"} sortKey="delta_pct" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" />
                   <SortableTh label="Peso" sortKey="weight" activeKey={sortKey} direction={sortDir} onSort={handleSort} align="right" className="pr-5" />
                 </tr>
               </thead>
@@ -356,7 +375,7 @@ export function CarteraPage({
                               {[p.ticker, p.isin].filter(Boolean).join(" · ")}
                             </span>
                             {Object.keys(p.brokers).map((b) => (
-                              <span key={b} className="broker-badge">
+                              <span key={b} className="broker-badge" title={brokerLabel(b)}>
                                 {brokerShort(b)}
                               </span>
                             ))}
@@ -387,6 +406,16 @@ export function CarteraPage({
                     </tr>
                   );
                 })}
+                {filtered.length === 0 && !posQ.isLoading && (
+                  <tr>
+                    <td
+                      colSpan={8}
+                      className="px-5 py-10 text-center text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                    >
+                      No hay posiciones para estos filtros.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -414,7 +443,9 @@ export function CarteraPage({
                       {p.name}
                     </p>
                     <p className="truncate font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                      {formatNumber(p.quantity, 4)} · {p.ticker || p.isin}
+                      {[`${formatNumber(p.quantity, 4)} uds.`, p.ticker || p.isin]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </p>
                   </div>
 
@@ -429,6 +460,11 @@ export function CarteraPage({
                 </button>
               );
             })}
+            {filtered.length === 0 && !posQ.isLoading && (
+              <p className="px-4 py-8 text-center text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                No hay posiciones para estos filtros.
+              </p>
+            )}
           </div>
         </div>
       ) : (
@@ -441,20 +477,17 @@ export function CarteraPage({
             headlineValue={ov?.total_market_value}
             dailyChangeBase={ov?.daily_change_base}
             dailyChangePct={ov?.daily_change_pct}
-            subtitle="Evolución invertida (sin liquidez)"
+            subtitle="En inversiones"
           />
 
           {/* Asset Return vs FX Impact vs Fees */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <article className="surface-card flex flex-col justify-between gap-4 p-6">
-              <header className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
-                  <DotMatrixIcon variant="trend" />
-                  <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    Rendimiento del activo
-                  </h2>
-                </div>
-                <span className="broker-badge">ACT</span>
+              <header className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+                <DotMatrixIcon variant="trend" />
+                <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Rendimiento activos
+                </h2>
               </header>
               <p className={`font-headline text-headline-lg tabular-nums ${deltaTone(ov?.total_asset_return)}`}>
                 {formatMoney(ov?.total_asset_return, baseCurrency, true)}
@@ -462,14 +495,11 @@ export function CarteraPage({
             </article>
 
             <article className="surface-card flex flex-col justify-between gap-4 p-6">
-              <header className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
-                  <DotMatrixIcon variant="daily" />
-                  <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    Efecto divisa (FX)
-                  </h2>
-                </div>
-                <span className="broker-badge">FX</span>
+              <header className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+                <DotMatrixIcon variant="daily" />
+                <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Efecto divisa
+                </h2>
               </header>
               <p className={`font-headline text-headline-lg tabular-nums ${deltaTone(ov?.total_fx_impact)}`}>
                 {formatMoney(ov?.total_fx_impact, baseCurrency, true)}
@@ -477,14 +507,11 @@ export function CarteraPage({
             </article>
 
             <article className="surface-card flex flex-col justify-between gap-4 p-6">
-              <header className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
-                  <DotMatrixIcon variant="fees" />
-                  <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    Comisiones totales
-                  </h2>
-                </div>
-                <span className="broker-badge">COM</span>
+              <header className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+                <DotMatrixIcon variant="fees" />
+                <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Comisiones
+                </h2>
               </header>
               <p className="font-headline text-headline-lg tabular-nums text-light-loss dark:text-dark-loss">
                 {formatMoney(ov?.total_fees, baseCurrency)}
@@ -518,147 +545,167 @@ export function CarteraPage({
                 <h3 className="mb-3 font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
                   {card.title}
                 </h3>
-                <div className="h-44">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={card.data.map((d) => ({ name: d.label, value: Number(d.value) }))}
-                        dataKey="value"
-                        nameKey="name"
-                        innerRadius={48}
-                        outerRadius={72}
-                        paddingAngle={1}
-                        stroke={chart.donutDivider}
-                        strokeWidth={1.5}
-                      >
-                        {card.data.map((_, idx) => (
-                          <Cell
-                            key={idx}
-                            fill={chart.grayscaleRamp[idx % chart.grayscaleRamp.length]}
+                {card.data.length === 0 && !divQ.isLoading ? (
+                  <p className="py-12 text-center text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Sin datos.
+                  </p>
+                ) : (
+                  <>
+                    <div className="h-44">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={card.data.map((d) => ({ name: d.label, value: Number(d.value) }))}
+                            dataKey="value"
+                            nameKey="name"
+                            innerRadius={48}
+                            outerRadius={72}
+                            paddingAngle={1}
+                            stroke={chart.donutDivider}
+                            strokeWidth={1.5}
+                          >
+                            {card.data.map((_, idx) => (
+                              <Cell
+                                key={idx}
+                                fill={chart.grayscaleRamp[idx % chart.grayscaleRamp.length]}
+                              />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            content={(props) => (
+                              <ChartTooltip
+                                active={props.active}
+                                payload={
+                                  props.payload as ReadonlyArray<ChartTooltipEntry> | undefined
+                                }
+                                formatValue={(v) => formatMoney(v, baseCurrency)}
+                                formatName={(_k, entry) => String(entry.name ?? "")}
+                                markerStyleForKey={() => "dot"}
+                              />
+                            )}
                           />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        formatter={(v) => formatMoney(Number(v ?? 0), baseCurrency)}
-                        contentStyle={chart.tooltipStyle}
-                        itemStyle={chart.tooltipItemStyle}
-                        labelStyle={chart.tooltipLabelStyle}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="mt-3 space-y-2 text-body-sm">
-                  {card.data.map((d, idx) => (
-                    <div key={d.key} className="flex items-center justify-between">
-                      <span className="flex items-center gap-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                        <span
-                          className="h-2.5 w-2.5 rounded-full"
-                          style={{
-                            backgroundColor:
-                              chart.grayscaleRamp[idx % chart.grayscaleRamp.length],
-                          }}
-                        />
-                        {d.label}
-                      </span>
-                      <span className="font-mono text-mono-sm tabular-nums text-light-on-surface dark:text-dark-on-surface">
-                        {formatPct(d.weight_pct, false)}
-                      </span>
+                        </PieChart>
+                      </ResponsiveContainer>
                     </div>
-                  ))}
-                </div>
+                    <div className="mt-3 space-y-2 text-body-sm">
+                      {card.data.map((d, idx) => (
+                        <div key={d.key} className="flex items-center justify-between">
+                          <span className="flex items-center gap-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            <span
+                              className="h-2.5 w-2.5 rounded-full"
+                              style={{
+                                backgroundColor:
+                                  chart.grayscaleRamp[idx % chart.grayscaleRamp.length],
+                              }}
+                            />
+                            {d.label}
+                          </span>
+                          <span className="font-mono text-mono-sm tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                            {formatPct(d.weight_pct, false)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
             ))}
           </div>
 
-          {/* Monthly Dividends & Interest (Monochrome grayscale ramp) */}
+          {/* Monthly Dividends & Interest */}
           <div className="surface-card p-6">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
-                Dividendos e intereses mensuales
-              </h3>
-              <div className="flex items-center gap-4 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: chart.primaryBar }}
-                  />
-                  Dividendos
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: chart.secondaryBar }}
-                  />
-                  Intereses
-                </span>
-              </div>
-            </div>
+            <h3 className="mb-4 font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
+              Dividendos e intereses
+            </h3>
             <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={(incQ.data?.by_month ?? []).slice(-12).map((m) => ({
-                    month: m.month.slice(2),
-                    Dividendos: Number(m.dividends),
-                    Intereses: Number(m.interest),
-                  }))}
-                >
-                  <CartesianGrid stroke={chart.grid} vertical={false} />
-                  <XAxis dataKey="month" tick={chart.axisFont} axisLine={false} tickLine={false} />
-                  <YAxis tick={chart.axisFont} axisLine={false} tickLine={false} width={44} />
-                  <Tooltip
-                    formatter={(v) => formatMoney(Number(v ?? 0), baseCurrency)}
-                    contentStyle={chart.tooltipStyle}
-                    itemStyle={chart.tooltipItemStyle}
-                    labelStyle={chart.tooltipLabelStyle}
-                  />
-                  <Bar dataKey="Dividendos" stackId="a" fill={chart.primaryBar} />
-                  <Bar
-                    dataKey="Intereses"
-                    stackId="a"
-                    fill={chart.secondaryBar}
-                    radius={[4, 4, 0, 0]}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
+              {incomeChartData.length === 0 && !incQ.isLoading ? (
+                <div className="flex h-full items-center justify-center text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Sin dividendos ni intereses registrados.
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={incomeChartData}>
+                    <CartesianGrid stroke={chart.grid} vertical={false} />
+                    <XAxis
+                      dataKey="fullMonth"
+                      tick={chart.axisFont}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(v) =>
+                        formatChartAxisDate(
+                          `${String(v ?? "")}-01`,
+                          "month",
+                          incomeSpansMultipleYears,
+                        )
+                      }
+                    />
+                    <YAxis tick={chart.axisFont} axisLine={false} tickLine={false} width={44} />
+                    <Tooltip
+                      content={(props) => (
+                        <ChartTooltip
+                          active={props.active}
+                          label={props.label}
+                          payload={props.payload as ReadonlyArray<ChartTooltipEntry> | undefined}
+                          formatLabel={formatMonthLabel}
+                          formatValue={(v) => formatMoney(v, baseCurrency)}
+                          markerStyleForKey={() => "dot"}
+                        />
+                      )}
+                    />
+                    <Bar dataKey="Dividendos" stackId="a" fill={chart.primaryBar} />
+                    <Bar
+                      dataKey="Intereses"
+                      stackId="a"
+                      fill={chart.secondaryBar}
+                      radius={[4, 4, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </div>
           </div>
 
-          {/* Snapshot Reconciliation (Strictly monochrome statuses) */}
-          <div className="surface-card p-6">
-            <h3 className="mb-4 font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
-              Conciliación frente a extractos oficiales
-            </h3>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {(reconQ.data?.items ?? []).map((item, idx) => (
-                <div
-                  key={idx}
-                  className="surface-subtle flex items-center justify-between gap-2 p-3.5 text-body-sm"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate font-mono text-mono-md text-light-on-surface dark:text-dark-on-surface">
-                      {item.ticker || item.isin}
-                    </p>
-                    <p className="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                      {formatNumber(item.computed_qty, 6)} / {formatNumber(item.broker_qty, 6)}
-                    </p>
+          {/* Snapshot Reconciliation */}
+          {reconItems.length > 0 && (
+            <div className="surface-card p-6">
+              <h3 className="mb-4 font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
+                Cuadre con extractos
+              </h3>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {reconItems.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="surface-subtle flex items-center justify-between gap-2 p-3.5 text-body-sm"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-mono text-mono-md text-light-on-surface dark:text-dark-on-surface">
+                        {item.ticker || item.isin}
+                      </p>
+                      <p
+                        title="Calculado / Extracto"
+                        className="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                      >
+                        {formatNumber(item.computed_qty, 6)} / {formatNumber(item.broker_qty, 6)}
+                      </p>
+                    </div>
+                    <span className="broker-badge shrink-0 gap-1">
+                      {item.matched ? (
+                        <>
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Cuadrado
+                        </>
+                      ) : (
+                        <>
+                          <Clock className="h-3.5 w-3.5" />
+                          Diferencia
+                        </>
+                      )}
+                    </span>
                   </div>
-                  <span className="broker-badge shrink-0 gap-1">
-                    {item.matched ? (
-                      <>
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        OK
-                      </>
-                    ) : (
-                      <>
-                        <Clock className="h-3.5 w-3.5" />
-                        Dif.
-                      </>
-                    )}
-                  </span>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
     </div>

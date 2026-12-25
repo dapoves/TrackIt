@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import {
@@ -10,12 +10,15 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { ChartTooltip, type ChartTooltipEntry } from "../components/ChartTooltip";
 import { DotMatrixIcon } from "../components/DotMatrixIcon";
 import { api } from "../lib/api";
 import { getChartTheme, type ThemeMode } from "../lib/chartTheme";
 import {
+  brokerLabel,
   brokerShort,
   deltaTone,
+  formatChartAxisDate,
   formatMoney,
   formatMonthLabel,
   formatPct,
@@ -27,25 +30,34 @@ interface AhorroPageProps {
   theme: ThemeMode;
 }
 
+function getLastCalendarMonth(): string {
+  const now = new Date();
+  const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}`;
+}
+
 export function AhorroPage({ baseCurrency, theme }: AhorroPageProps) {
   const qc = useQueryClient();
-  const [month, setMonth] = useState<string>("all");
+  const lastCalendarMonth = useMemo(() => getLastCalendarMonth(), []);
+  const [month, setMonth] = useState<string>("last_month");
   const [category, setCategory] = useState<string>("");
   const [search, setSearch] = useState<string>("");
   const [includeTransfers, setIncludeTransfers] = useState(false);
 
+  const effectiveMonth = month === "last_month" ? lastCalendarMonth : month;
+
   const chart = getChartTheme(theme);
 
   const summaryQ = useQuery({
-    queryKey: ["savings-summary", month, includeTransfers],
-    queryFn: () => api.getSavingsSummary(month, includeTransfers),
+    queryKey: ["savings-summary", effectiveMonth, includeTransfers],
+    queryFn: () => api.getSavingsSummary(effectiveMonth, includeTransfers),
   });
 
   const txQ = useQuery({
-    queryKey: ["savings-tx", month, category, search, includeTransfers],
+    queryKey: ["savings-tx", effectiveMonth, category, search, includeTransfers],
     queryFn: () =>
       api.getSavingsTransactions({
-        month,
+        month: effectiveMonth,
         category: category || undefined,
         search: search || undefined,
         includeTransfers,
@@ -62,8 +74,12 @@ export function AhorroPage({ baseCurrency, theme }: AhorroPageProps) {
   });
 
   const sum = summaryQ.data;
-  const evoData = (sum?.monthly_evolution ?? []).map((m) => ({
-    month: m.month.slice(2),
+  const rawMonthly = sum?.monthly_evolution ?? [];
+  const spansMultipleYears =
+    rawMonthly.length >= 2 &&
+    rawMonthly[0].month.slice(0, 4) !== rawMonthly[rawMonthly.length - 1].month.slice(0, 4);
+  const evoData = rawMonthly.map((m) => ({
+    fullMonth: m.month,
     Ingresos: Number(m.income),
     Gastos: Number(m.expenses),
   }));
@@ -77,14 +93,9 @@ export function AhorroPage({ baseCurrency, theme }: AhorroPageProps) {
     <div className="flex flex-col gap-6">
       {/* Header & Controls */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
-            Ahorro y Balance
-          </h1>
-          <p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            Control de flujo de caja mensual y categorización automática de movimientos.
-          </p>
-        </div>
+        <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+          Ahorro
+        </h1>
 
         <div className="flex flex-wrap items-center gap-2">
           <select
@@ -93,12 +104,17 @@ export function AhorroPage({ baseCurrency, theme }: AhorroPageProps) {
             aria-label="Seleccionar mes"
             className="control-pill"
           >
+            <option value="last_month">Último mes</option>
             <option value="all">Todo el periodo</option>
-            {(sum?.available_months ?? []).map((m) => (
-              <option key={m} value={m}>
-                {formatMonthLabel(m)}
-              </option>
-            ))}
+            {(sum?.available_months ?? []).length > 0 && (
+              <optgroup label="Por mes">
+                {(sum?.available_months ?? []).map((m) => (
+                  <option key={m} value={m}>
+                    {formatMonthLabel(m)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
 
           <label className="control-pill inline-flex cursor-pointer items-center gap-2">
@@ -108,129 +124,142 @@ export function AhorroPage({ baseCurrency, theme }: AhorroPageProps) {
               onChange={(e) => setIncludeTransfers(e.target.checked)}
               className="rounded-sm border-light-outline bg-light-surface text-light-primary focus:ring-light-primary dark:border-dark-outline dark:bg-dark-surface dark:text-dark-primary dark:focus:ring-dark-primary"
             />
-            <span>Incluir recargas</span>
+            <span>Incluir traspasos</span>
           </label>
         </div>
       </div>
 
-      {/* 4 KPI Nothing Widget Cards */}
-      <section aria-label="Resumen mensual" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* 4 KPI Cards */}
+      <section
+        aria-label="Resumen mensual"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
         <article className="surface-card flex h-full flex-col justify-between gap-4 p-6">
-          <header className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
-              <DotMatrixIcon variant="income" />
-              <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Ingresos
-              </h2>
-            </div>
-            <span className="broker-badge">ING</span>
+          <header className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+            <DotMatrixIcon variant="income" />
+            <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Ingresos
+            </h2>
           </header>
-          <p className="font-headline text-headline-lg tabular-nums text-light-gain dark:text-dark-gain">
-            {formatMoney(sum?.income, baseCurrency)}
-          </p>
+          {summaryQ.isLoading ? (
+            <div className="h-8 w-28 animate-pulse rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high" />
+          ) : (
+            <p className="font-headline text-headline-lg tabular-nums text-light-gain dark:text-dark-gain">
+              {formatMoney(sum?.income, baseCurrency)}
+            </p>
+          )}
         </article>
 
         <article className="surface-card flex h-full flex-col justify-between gap-4 p-6">
-          <header className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
-              <DotMatrixIcon variant="expense" />
-              <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Gastos
-              </h2>
-            </div>
-            <span className="broker-badge">GAS</span>
+          <header className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+            <DotMatrixIcon variant="expense" />
+            <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Gastos
+            </h2>
           </header>
-          <p className="font-headline text-headline-lg tabular-nums text-light-loss dark:text-dark-loss">
-            {formatMoney(sum?.expenses, baseCurrency)}
-          </p>
+          {summaryQ.isLoading ? (
+            <div className="h-8 w-28 animate-pulse rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high" />
+          ) : (
+            <p className="font-headline text-headline-lg tabular-nums text-light-loss dark:text-dark-loss">
+              {formatMoney(sum?.expenses, baseCurrency)}
+            </p>
+          )}
         </article>
 
         <article className="surface-card flex h-full flex-col justify-between gap-4 p-6">
-          <header className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
-              <DotMatrixIcon variant="savings" />
-              <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Ahorro neto
-              </h2>
-            </div>
-            <span className="broker-badge">NET</span>
+          <header className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+            <DotMatrixIcon variant="savings" />
+            <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Ahorro neto
+            </h2>
           </header>
-          <p className={`font-headline text-headline-lg tabular-nums ${deltaTone(sum?.net_savings)}`}>
-            {formatMoney(sum?.net_savings, baseCurrency, true)}
-          </p>
+          {summaryQ.isLoading ? (
+            <div className="h-8 w-28 animate-pulse rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high" />
+          ) : (
+            <p className={`font-headline text-headline-lg tabular-nums ${deltaTone(sum?.net_savings)}`}>
+              {formatMoney(sum?.net_savings, baseCurrency, true)}
+            </p>
+          )}
         </article>
 
         <article className="surface-card flex h-full flex-col justify-between gap-4 p-6">
-          <header className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
-              <DotMatrixIcon variant="rate" />
-              <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Tasa de ahorro
-              </h2>
-            </div>
-            <span className="broker-badge">TASA</span>
+          <header className="flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface">
+            <DotMatrixIcon variant="rate" />
+            <h2 className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Tasa de ahorro
+            </h2>
           </header>
-          <p className="font-headline text-headline-lg tabular-nums text-light-on-surface dark:text-dark-on-surface">
-            {formatPct(sum?.savings_rate_pct, false)}
-          </p>
+          {summaryQ.isLoading ? (
+            <div className="h-8 w-24 animate-pulse rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high" />
+          ) : (
+            <p className="font-headline text-headline-lg tabular-nums text-light-on-surface dark:text-dark-on-surface">
+              {formatPct(sum?.savings_rate_pct, false)}
+            </p>
+          )}
         </article>
       </section>
 
       {/* 2 Charts Side-by-Side */}
       <section aria-label="Gráficas de balance" className="grid gap-4 lg:grid-cols-12">
-        {/* Ingresos vs. Gastos mensuales (Green / Red) */}
+        {/* Monthly Income vs Expenses */}
         <article className="surface-card flex flex-col justify-between gap-5 p-6 lg:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
-              Ingresos vs. Gastos mensuales
-            </h2>
-            <div className="flex items-center gap-4 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  className="h-2.5 w-2.5 rounded-full"
-                  style={{ backgroundColor: chart.gain }}
-                />
-                Ingresos
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  className="h-2.5 w-2.5 rounded-full"
-                  style={{ backgroundColor: chart.loss }}
-                />
-                Gastos
-              </span>
-            </div>
-          </div>
+          <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
+            Evolución mensual
+          </h2>
 
           <div className="h-60 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={evoData}>
-                <CartesianGrid stroke={chart.grid} vertical={false} />
-                <XAxis dataKey="month" tick={chart.axisFont} axisLine={false} tickLine={false} />
-                <YAxis tick={chart.axisFont} axisLine={false} tickLine={false} width={46} />
-                <Tooltip
-                  formatter={(value) => formatMoney(Number(value ?? 0), baseCurrency)}
-                  contentStyle={chart.tooltipStyle}
-                  itemStyle={chart.tooltipItemStyle}
-                  labelStyle={chart.tooltipLabelStyle}
-                />
-                <Bar dataKey="Ingresos" fill={chart.gain} radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Gastos" fill={chart.loss} radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            {evoData.length === 0 && !summaryQ.isLoading ? (
+              <div className="flex h-full items-center justify-center text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Sin movimientos en este periodo.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={evoData}>
+                  <CartesianGrid stroke={chart.grid} vertical={false} />
+                  <XAxis
+                    dataKey="fullMonth"
+                    tick={chart.axisFont}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={(v) =>
+                      formatChartAxisDate(`${String(v ?? "")}-01`, "month", spansMultipleYears)
+                    }
+                  />
+                  <YAxis
+                    tick={chart.axisFont}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={(v) => {
+                      const n = Number(v);
+                      return Math.abs(n) >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+                    }}
+                    width={46}
+                  />
+                  <Tooltip
+                    content={(props) => (
+                      <ChartTooltip
+                        active={props.active}
+                        label={props.label}
+                        payload={props.payload as ReadonlyArray<ChartTooltipEntry> | undefined}
+                        formatLabel={formatMonthLabel}
+                        formatValue={(value) => formatMoney(value, baseCurrency)}
+                        markerStyleForKey={() => "dot"}
+                      />
+                    )}
+                  />
+                  <Bar dataKey="Ingresos" fill={chart.gain} radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="Gastos" fill={chart.loss} radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </article>
 
-        {/* Gastos por categoría (Monochrome horizontal bars matching Stitch) */}
+        {/* Expenses by Category */}
         <article className="surface-card flex flex-col justify-between gap-5 p-6 lg:col-span-5">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
-              Gastos por categoría
-            </h2>
-            <span className="broker-badge tabular-nums">
-              {formatMoney(sum?.expenses, baseCurrency)}
-            </span>
-          </div>
+          <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
+            Gastos por categoría
+          </h2>
 
           <div className="flex flex-col gap-3.5">
             {catData.map((item, idx) => (
@@ -267,7 +296,7 @@ export function AhorroPage({ baseCurrency, theme }: AhorroPageProps) {
       <section aria-label="Listado de movimientos" className="surface-card overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-light-outline-variant p-5 dark:border-dark-outline-variant sm:flex-row sm:items-center sm:justify-between">
           <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
-            Movimientos recientes
+            Movimientos
           </h2>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -309,7 +338,9 @@ export function AhorroPage({ baseCurrency, theme }: AhorroPageProps) {
                 <span className="hidden w-24 shrink-0 font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant sm:inline-block">
                   {formatShortDate(tx.date)}
                 </span>
-                <span className="broker-badge shrink-0">{brokerShort(tx.broker)}</span>
+                <span className="broker-badge shrink-0" title={brokerLabel(tx.broker)}>
+                  {brokerShort(tx.broker)}
+                </span>
                 <div className="min-w-0">
                   <p className="truncate text-body-md text-light-on-surface dark:text-dark-on-surface">
                     {tx.merchant}

@@ -72,16 +72,19 @@ export function InicioPage({
   const cashSharePct =
     totalWealthNum > 0 ? (Number(ov?.total_cash ?? 0) / totalWealthNum) * 100 : 0;
 
-  const headlineDetail = ov
-    ? `Invertido ${formatMoney(ov.total_market_value, baseCurrency)} · Efectivo ${formatMoney(ov.total_cash, baseCurrency)}`
-    : undefined;
-
   if (overviewQ.isError) {
     return (
       <section className="surface-card flex flex-col items-center justify-center gap-4 p-8 text-center">
-        <p className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
-          No se pudieron cargar los datos de inicio.
-        </p>
+        <div className="flex flex-col gap-1">
+          <p className="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">
+            No se pudieron cargar los datos de inicio.
+          </p>
+          <p className="max-w-md text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            {overviewQ.error instanceof Error
+              ? overviewQ.error.message
+              : "Comprueba que el servidor local esté activo."}
+          </p>
+        </div>
         <button
           type="button"
           onClick={() => {
@@ -131,7 +134,6 @@ export function InicioPage({
         theme={theme}
         defaultBenchmark={defaultBenchmark}
         headlineValue={ov?.total_wealth}
-        headlineDetail={headlineDetail}
         dailyChangeBase={ov?.daily_change_base}
         dailyChangePct={ov?.daily_change_pct}
       />

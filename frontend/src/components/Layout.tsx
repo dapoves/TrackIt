@@ -247,10 +247,10 @@ export function Layout({
               type="button"
               aria-current={active ? "page" : undefined}
               onClick={() => onNavigate(id)}
-              className={`flex flex-col items-center gap-1 rounded-xl px-2.5 py-1 text-[11px] font-medium transition-colors duration-state-change ${
+              className={`flex flex-col items-center gap-1 rounded-xl px-2.5 py-1 text-[11px] transition-colors duration-state-change ${
                 active
-                  ? "bg-light-surface-container-high text-light-on-surface dark:bg-dark-surface-container-high dark:text-dark-on-surface"
-                  : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                  ? "font-bold text-light-on-surface dark:text-dark-on-surface"
+                  : "font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant"
               }`}
             >
               <Icon className="h-4 w-4" />

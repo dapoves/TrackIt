@@ -12,6 +12,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { ChartTooltip, type ChartTooltipEntry } from "./ChartTooltip";
 import { api } from "../lib/api";
 import { getChartTheme, type ThemeMode } from "../lib/chartTheme";
 import {
@@ -34,71 +35,6 @@ const PERIODS = [
   { id: "ALL", label: "Todo" },
 ];
 
-interface TooltipEntry {
-  dataKey?: string | number | ((obj: unknown) => unknown);
-  value?: string | number | ReadonlyArray<string | number>;
-  color?: string;
-}
-
-interface ChartTooltipProps {
-  active?: boolean;
-  label?: string | number;
-  payload?: ReadonlyArray<TooltipEntry>;
-  formatValue: (value: number) => string;
-  formatName: (key: string) => string;
-}
-
-function ChartTooltip({ active, label, payload, formatValue, formatName }: ChartTooltipProps) {
-  if (!active || !payload || payload.length === 0) return null;
-  const rows = payload.filter((entry) => entry.value !== null && entry.value !== undefined);
-  if (rows.length === 0) return null;
-
-  return (
-    <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 shadow-sm dark:border-dark-outline-variant dark:bg-dark-surface-container-highest dark:shadow-none">
-      <p className="mb-1.5 font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-        {formatChartTooltipDate(String(label ?? ""))}
-      </p>
-      <div className="flex flex-col gap-1">
-        {rows.map((entry, idx) => {
-          const key = typeof entry.dataKey === "string" || typeof entry.dataKey === "number"
-            ? String(entry.dataKey)
-            : String(idx);
-          const rawVal = Array.isArray(entry.value) ? entry.value[0] : entry.value;
-          const numVal = Number(rawVal ?? 0);
-          const isDashed = key === "no_invest_total";
-          const isDotted = key === "benchmark_pct";
-          return (
-            <div key={key} className="flex items-center justify-between gap-4 text-body-sm">
-              <span className="inline-flex items-center gap-1.5 text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                {isDashed ? (
-                  <span
-                    className="inline-block h-0 w-3 border-t border-dashed"
-                    style={{ borderColor: entry.color }}
-                  />
-                ) : isDotted ? (
-                  <span
-                    className="inline-block h-0 w-3 border-t border-dotted"
-                    style={{ borderColor: entry.color }}
-                  />
-                ) : (
-                  <span
-                    className="inline-block h-0.5 w-3"
-                    style={{ backgroundColor: entry.color }}
-                  />
-                )}
-                <span>{formatName(key)}</span>
-              </span>
-              <span className="font-mono text-mono-sm tabular-nums text-light-on-surface dark:text-dark-on-surface">
-                {formatValue(numVal)}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 interface PortfolioEvolutionChartProps {
   mode: "total" | "invested";
   baseCurrency: string;
@@ -108,7 +44,6 @@ interface PortfolioEvolutionChartProps {
   dailyChangeBase?: string | number;
   dailyChangePct?: string | number;
   subtitle?: string;
-  headlineDetail?: string;
   showHeadline?: boolean;
 }
 
@@ -121,7 +56,6 @@ export function PortfolioEvolutionChart({
   dailyChangeBase,
   dailyChangePct,
   subtitle,
-  headlineDetail,
   showHeadline = true,
 }: PortfolioEvolutionChartProps) {
   const [period, setPeriod] = useState("1Y");
@@ -223,14 +157,23 @@ export function PortfolioEvolutionChart({
     if (comparingBenchmark || series.length < 2 || !firstPt || !lastPt) {
       return null;
     }
+    if (!isTotalMode && showAll) {
+      const startProfit = Number(firstPt.invested) - Number(firstPt.net_deployed);
+      const endProfit = Number(lastPt.invested) - Number(lastPt.net_deployed);
+      const delta = endProfit - startProfit;
+      const netAdded = Math.max(0, Number(lastPt.net_deployed) - Number(firstPt.net_deployed));
+      const base = Number(firstPt.invested) + netAdded;
+      const pct = base > 0 ? (delta / base) * 100 : null;
+      return { delta, pct };
+    }
     const startVal = showAll
-      ? Number(isTotalMode ? firstPt.total : firstPt.invested)
+      ? Number(firstPt.total)
       : selectedAccounts.reduce((acc, b) => {
           const src = isTotalMode ? firstPt.by_broker : firstPt.invested_by_broker;
           return acc + Number(src?.[b] ?? 0);
         }, 0);
     const endVal = showAll
-      ? Number(isTotalMode ? lastPt.total : lastPt.invested)
+      ? Number(lastPt.total)
       : selectedAccounts.reduce((acc, b) => {
           const src = isTotalMode ? lastPt.by_broker : lastPt.invested_by_broker;
           return acc + Number(src?.[b] ?? 0);
@@ -253,6 +196,7 @@ export function PortfolioEvolutionChart({
   const benchName =
     historyQ.data?.benchmarks_available.find((b) => b.symbol === benchmark)?.name ?? benchmark;
   const showNoInvestLine = isTotalMode && showAll && !comparingBenchmark && hasInvestments;
+  const showDeployedLine = !isTotalMode && showAll && !comparingBenchmark && hasInvestments;
 
   return (
     <section
@@ -308,31 +252,10 @@ export function PortfolioEvolutionChart({
             </p>
           )}
 
-          {!comparingBenchmark && ((showAll && headlineDetail) || periodSummary) && (
-            <p className="text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              {showAll && headlineDetail ? (
-                <>
-                  {headlineDetail}
-                  {periodSummary && (
-                    <>
-                      {" · "}
-                      {periodLabel}:{" "}
-                      <span className={deltaTone(periodSummary.delta)}>
-                        {formatMoney(periodSummary.delta, baseCurrency, true)}
-                        {periodSummary.pct !== null ? ` (${formatPct(periodSummary.pct)})` : ""}
-                      </span>
-                    </>
-                  )}
-                </>
-              ) : periodSummary ? (
-                <>
-                  Variación ({periodLabel}):{" "}
-                  <span className={deltaTone(periodSummary.delta)}>
-                    {formatMoney(periodSummary.delta, baseCurrency, true)}
-                    {periodSummary.pct !== null ? ` (${formatPct(periodSummary.pct)})` : ""}
-                  </span>
-                </>
-              ) : null}
+          {!comparingBenchmark && periodSummary && (
+            <p className={`text-body-sm tabular-nums ${deltaTone(periodSummary.delta)}`}>
+              {formatMoney(periodSummary.delta, baseCurrency, true)}
+              {periodSummary.pct !== null ? ` (${formatPct(periodSummary.pct)})` : ""}
             </p>
           )}
         </div>
@@ -376,66 +299,34 @@ export function PortfolioEvolutionChart({
         </div>
       </div>
 
-      {/* Account Filter Pills + Inline Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="group"
-          aria-label="Filtrar por cuenta"
-          className="flex flex-wrap items-center gap-2"
+      {/* Account Filter Pills */}
+      <div
+        role="group"
+        aria-label="Filtrar por cuenta"
+        className="flex flex-wrap items-center gap-2"
+      >
+        <button
+          type="button"
+          aria-pressed={showAll}
+          onClick={() => setSelectedAccounts([])}
+          className={showAll ? "pill-btn-active" : "pill-btn"}
         >
-          <button
-            type="button"
-            aria-pressed={showAll}
-            onClick={() => setSelectedAccounts([])}
-            className={showAll ? "pill-btn-active" : "pill-btn"}
-          >
-            Total
-          </button>
-          {brokers.map((brk) => {
-            const active = selectedAccounts.includes(brk);
-            return (
-              <button
-                key={brk}
-                type="button"
-                aria-pressed={active}
-                onClick={() => toggleAccount(brk)}
-                className={active ? "pill-btn-active" : "pill-btn"}
-              >
-                {brokerLabel(brk)}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-4 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-          {showAll && (
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                className="inline-block h-0.5 w-3"
-                style={{ backgroundColor: seriesStroke }}
-              />
-              {isTotalMode ? "Patrimonio" : "Invertido"}
-            </span>
-          )}
-          {showNoInvestLine && (
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                className="inline-block h-0 w-3 border-t border-dashed"
-                style={{ borderColor: chart.referenceLine }}
-              />
-              Si no inviertes
-            </span>
-          )}
-          {comparingBenchmark && (
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                className="inline-block h-0 w-3 border-t border-dotted"
-                style={{ borderColor: chart.benchmarkLine }}
-              />
-              {benchName}
-            </span>
-          )}
-        </div>
+          Total
+        </button>
+        {brokers.map((brk) => {
+          const active = selectedAccounts.includes(brk);
+          return (
+            <button
+              key={brk}
+              type="button"
+              aria-pressed={active}
+              onClick={() => toggleAccount(brk)}
+              className={active ? "pill-btn-active" : "pill-btn"}
+            >
+              {brokerLabel(brk)}
+            </button>
+          );
+        })}
       </div>
 
       {/* Chart Area */}
@@ -484,11 +375,13 @@ export function PortfolioEvolutionChart({
                   <ChartTooltip
                     active={props.active}
                     label={props.label}
-                    payload={props.payload as ReadonlyArray<TooltipEntry> | undefined}
+                    payload={props.payload as ReadonlyArray<ChartTooltipEntry> | undefined}
+                    formatLabel={formatChartTooltipDate}
                     formatValue={(n) =>
                       `${n >= 0 ? "+" : ""}${n.toFixed(2).replace(".", ",")}\u202F%`
                     }
                     formatName={(key) => (key === "twr_pct" ? "Tu cartera" : benchName)}
+                    markerStyleForKey={(key) => (key === "benchmark_pct" ? "dotted" : "solid")}
                   />
                 )}
               />
@@ -558,14 +451,20 @@ export function PortfolioEvolutionChart({
                   <ChartTooltip
                     active={props.active}
                     label={props.label}
-                    payload={props.payload as ReadonlyArray<TooltipEntry> | undefined}
+                    payload={props.payload as ReadonlyArray<ChartTooltipEntry> | undefined}
+                    formatLabel={formatChartTooltipDate}
                     formatValue={(n) => formatMoney(n, baseCurrency)}
                     formatName={(key) =>
                       key === "no_invest_total"
                         ? "Si no inviertes"
-                        : isTotalMode
-                          ? "Patrimonio"
-                          : "Invertido"
+                        : key === "net_deployed"
+                          ? "Invertido"
+                          : isTotalMode
+                            ? "Patrimonio"
+                            : "Valor"
+                    }
+                    markerStyleForKey={(key) =>
+                      key === "no_invest_total" || key === "net_deployed" ? "dashed" : "solid"
                     }
                   />
                 )}
@@ -583,6 +482,17 @@ export function PortfolioEvolutionChart({
                 <Line
                   type="monotone"
                   dataKey="no_invest_total"
+                  stroke={chart.referenceLine}
+                  strokeWidth={1.5}
+                  strokeDasharray="5 5"
+                  dot={false}
+                  connectNulls
+                />
+              )}
+              {showDeployedLine && (
+                <Line
+                  type="monotone"
+                  dataKey="net_deployed"
                   stroke={chart.referenceLine}
                   strokeWidth={1.5}
                   strokeDasharray="5 5"
@@ -623,7 +533,8 @@ export function PortfolioEvolutionChart({
                   <ChartTooltip
                     active={props.active}
                     label={props.label}
-                    payload={props.payload as ReadonlyArray<TooltipEntry> | undefined}
+                    payload={props.payload as ReadonlyArray<ChartTooltipEntry> | undefined}
+                    formatLabel={formatChartTooltipDate}
                     formatValue={(n) => formatMoney(n, baseCurrency)}
                     formatName={(key) => brokerLabel(key)}
                   />

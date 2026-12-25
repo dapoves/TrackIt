@@ -54,7 +54,7 @@ export function ImportModal({ open, onClose }: ImportModalProps) {
         `Importación completada: ${String(res.inserted_count ?? 0)} nuevos, ` +
           `${String(res.duplicate_count ?? 0)} duplicados ignorados` +
           (Number(res.overlaps_skipped ?? 0) > 0
-            ? `, ${String(res.overlaps_skipped)} solapamientos omitidos`
+            ? `, ${String(res.overlaps_skipped)} duplicados entre cuentas omitidos`
             : "") +
           ".",
       );
@@ -76,7 +76,7 @@ export function ImportModal({ open, onClose }: ImportModalProps) {
               Importar extracto
             </h2>
             <p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Trade Republic, Trading 212, Revolut, Revolut X o Interactive Brokers
+              Trade Republic, Trading 212, Revolut, Revolut X o IBKR
             </p>
           </div>
           <button
@@ -96,7 +96,10 @@ export function ImportModal({ open, onClose }: ImportModalProps) {
         >
           <FileUp className="mb-3 h-7 w-7 text-light-on-surface-variant dark:text-dark-on-surface-variant" />
           <p className="text-body-md text-light-on-surface dark:text-dark-on-surface">
-            Arrastra tu archivo CSV o .plain aquí
+            Arrastra tu extracto aquí
+          </p>
+          <p className="mt-1 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            CSV, .plain o .txt
           </p>
           <label className="mt-3 cursor-pointer rounded-full bg-light-primary px-4 py-1.5 font-label text-label-md text-light-on-primary transition-opacity duration-state-change hover:opacity-90 dark:bg-dark-primary dark:text-dark-on-primary">
             Seleccionar archivo
@@ -163,7 +166,7 @@ export function ImportModal({ open, onClose }: ImportModalProps) {
               </div>
               <div>
                 <p className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Snapshots
+                  Pos. y saldos
                 </p>
                 <p className="mt-0.5 font-mono text-mono-md tabular-nums text-light-on-surface dark:text-dark-on-surface">
                   {preview.position_snapshots_count + preview.cash_snapshots_count}
@@ -194,7 +197,7 @@ export function ImportModal({ open, onClose }: ImportModalProps) {
                     className="rounded-sm border-light-outline bg-light-surface text-light-primary focus:ring-light-primary dark:border-dark-outline dark:bg-dark-surface dark:text-dark-primary dark:focus:ring-dark-primary"
                   />
                   <span>
-                    Incluir {preview.banking_activity_count} gastos bancarios / tarjeta (para Ahorro)
+                    Incluir {preview.banking_activity_count} movimientos bancarios en Ahorro
                   </span>
                 </label>
               )}
@@ -206,7 +209,7 @@ export function ImportModal({ open, onClose }: ImportModalProps) {
                     onChange={(e) => setSkipOverlaps(e.target.checked)}
                     className="rounded-sm border-light-outline bg-light-surface text-light-primary focus:ring-light-primary dark:border-dark-outline dark:bg-dark-surface dark:text-dark-primary dark:focus:ring-dark-primary"
                   />
-                  <span>Omitir automáticamente solapamientos Revolut ↔ Revolut X</span>
+                  <span>Omitir duplicados entre Revolut y Revolut X</span>
                 </label>
               )}
             </div>
@@ -221,7 +224,7 @@ export function ImportModal({ open, onClose }: ImportModalProps) {
                 onClick={() => void handleCommit()}
                 className="primary-btn px-5"
               >
-                Confirmar importación
+                Importar
               </button>
             </div>
           </div>

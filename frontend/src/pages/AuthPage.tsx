@@ -24,7 +24,7 @@ export function AuthPage({ theme, onToggleTheme, inviteRequired }: AuthPageProps
     setError(null);
     setNotice(null);
     if (!supabase) {
-      setError("Supabase Auth no está configurado en el frontend.");
+      setError("El inicio de sesión no está disponible en este momento.");
       return;
     }
 
@@ -121,7 +121,7 @@ export function AuthPage({ theme, onToggleTheme, inviteRequired }: AuthPageProps
               TrackIt
             </h1>
             <p className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Beta privada · Acceso por invitación
+              {inviteRequired ? "Acceso por invitación" : "Tu cartera en un solo lugar"}
             </p>
           </div>
         </div>
@@ -189,7 +189,7 @@ export function AuthPage({ theme, onToggleTheme, inviteRequired }: AuthPageProps
                     type="text"
                     value={inviteCode}
                     onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                    placeholder="TRK-XXXXXXXX (opcional solo para admin)"
+                    placeholder="TRK-XXXXXXXX"
                     className="mt-1.5 w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 font-mono text-body-md uppercase tracking-wider text-light-on-surface outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface dark:focus:ring-dark-primary"
                   />
                 </label>
@@ -316,7 +316,7 @@ export function ResetPasswordPage({
     e.preventDefault();
     setError(null);
     if (!supabase) {
-      setError("Supabase Auth no está configurado en el frontend.");
+      setError("El inicio de sesión no está disponible en este momento.");
       return;
     }
     if (password.length < 6) {
@@ -380,7 +380,7 @@ export function ResetPasswordPage({
               Nueva contraseña
             </h1>
             <p className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              TrackIt · Recuperación de cuenta
+              TrackIt
             </p>
           </div>
         </div>

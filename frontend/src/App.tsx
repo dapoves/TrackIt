@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { Loader2 } from "lucide-react";
@@ -37,6 +37,8 @@ export default function App() {
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
   const [carteraBrokerFilter, setCarteraBrokerFilter] = useState<string>("");
   const [session, setSession] = useState<Session | null>(null);
+  const sessionRef = useRef<Session | null>(session);
+  sessionRef.current = session;
   const [authReady, setAuthReady] = useState(!supabase);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(isRecoveryUrl);
   const [recoveryUrlError, setRecoveryUrlError] = useState<string | null>(extractUrlAuthError);
@@ -56,9 +58,16 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    setAuthTokenGetter(() => sessionRef.current?.access_token ?? null);
+    return () => setAuthTokenGetter(null);
+  }, []);
+
+  useEffect(() => {
     if (!supabase) return;
     supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session ?? null);
+      const nextSession = data.session ?? null;
+      sessionRef.current = nextSession;
+      setSession(nextSession);
       setAuthReady(true);
     });
     const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
@@ -66,18 +75,21 @@ export default function App() {
         setIsPasswordRecovery(true);
         setRecoveryUrlError(null);
       }
+      sessionRef.current = nextSession;
       setSession(nextSession);
-      void qc.invalidateQueries();
+      if (
+        event === "SIGNED_IN" ||
+        event === "SIGNED_OUT" ||
+        event === "TOKEN_REFRESHED" ||
+        event === "USER_UPDATED"
+      ) {
+        void qc.invalidateQueries();
+      }
     });
     return () => {
       sub.subscription.unsubscribe();
     };
   }, [qc]);
-
-  useEffect(() => {
-    setAuthTokenGetter(() => session?.access_token ?? null);
-    return () => setAuthTokenGetter(null);
-  }, [session]);
 
   const authConfigQ = useQuery({
     queryKey: ["auth-config"],

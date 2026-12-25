@@ -1,15 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, X } from "lucide-react";
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { ChartTooltip, type ChartTooltipEntry } from "./ChartTooltip";
 import { api } from "../lib/api";
 import { getChartTheme, type ThemeMode } from "../lib/chartTheme";
 import {
+  assetClassSingleLabel,
+  brokerLabel,
   brokerShort,
   deltaTone,
+  formatChartTooltipDate,
   formatMoney,
   formatNumber,
   formatPct,
   formatShortDate,
+  txTypeLabel,
 } from "../lib/format";
 
 interface AssetDetailDrawerProps {
@@ -37,7 +42,7 @@ export function AssetDetailDrawer({
 
   const data = query.data;
   const chartData = (data?.price_history ?? []).map((pt) => ({
-    date: pt.date.slice(5),
+    fullDate: pt.date,
     close: Number(pt.close),
   }));
 
@@ -54,7 +59,7 @@ export function AssetDetailDrawer({
                 {data?.name || data?.ticker || data?.isin || "Detalle del activo"}
               </h2>
               {data?.asset_class && (
-                <span className="broker-badge uppercase">{data.asset_class}</span>
+                <span className="broker-badge">{assetClassSingleLabel(data.asset_class)}</span>
               )}
             </div>
             <p className="mt-1 font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
@@ -77,13 +82,19 @@ export function AssetDetailDrawer({
           </div>
         )}
 
+        {query.isError && (
+          <div className="flex flex-1 items-center justify-center text-center text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            No se pudo cargar el detalle de este activo.
+          </div>
+        )}
+
         {data?.summary && (
           <div className="space-y-6">
             {/* Value & Quick Stats */}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <div className="rounded-2xl bg-light-surface-container-low p-4 dark:bg-dark-surface-container">
                 <p className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Valor actual
+                  Valor
                 </p>
                 <p className="mt-1.5 font-headline text-title-lg tabular-nums text-light-on-surface dark:text-dark-on-surface">
                   {formatMoney(data.summary.market_value_base, baseCurrency)}
@@ -91,7 +102,7 @@ export function AssetDetailDrawer({
               </div>
               <div className="rounded-2xl bg-light-surface-container-low p-4 dark:bg-dark-surface-container">
                 <p className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Total (FIFO)
+                  Rentabilidad
                 </p>
                 <p
                   className={`mt-1.5 font-headline text-title-lg tabular-nums ${deltaTone(data.summary.unrealized_pnl_fifo_base)}`}
@@ -114,8 +125,8 @@ export function AssetDetailDrawer({
             {/* Price Chart */}
             {chartData.length > 2 && (
               <div className="rounded-2xl bg-light-surface-container-low p-4 dark:bg-dark-surface-container">
-                <p className="mb-3 font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Precio histórico ({data.summary.price_currency}) · {data.market_symbol}
+                <p className="mb-3 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Precio ({data.summary.price_currency})
                 </p>
                 <div className="h-44 w-full">
                   <ResponsiveContainer width="100%" height="100%">
@@ -130,12 +141,19 @@ export function AssetDetailDrawer({
                           <stop offset="100%" stopColor={stroke} stopOpacity={0} />
                         </linearGradient>
                       </defs>
-                      <XAxis dataKey="date" hide />
+                      <XAxis dataKey="fullDate" hide />
                       <YAxis domain={["auto", "auto"]} hide />
                       <Tooltip
-                        contentStyle={chart.tooltipStyle}
-                        itemStyle={chart.tooltipItemStyle}
-                        labelStyle={chart.tooltipLabelStyle}
+                        content={(props) => (
+                          <ChartTooltip
+                            active={props.active}
+                            label={props.label}
+                            payload={props.payload as ReadonlyArray<ChartTooltipEntry> | undefined}
+                            formatLabel={formatChartTooltipDate}
+                            formatValue={(n) => formatMoney(n, data.summary!.price_currency)}
+                            formatName={() => "Precio"}
+                          />
+                        )}
                       />
                       <Area
                         type="monotone"
@@ -162,7 +180,7 @@ export function AssetDetailDrawer({
               </div>
               <div className="rounded-2xl bg-light-surface-container-low p-3.5 dark:bg-dark-surface-container">
                 <p className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Coste medio FIFO
+                  Coste medio
                 </p>
                 <p className="mt-1 font-mono text-mono-md tabular-nums text-light-on-surface dark:text-dark-on-surface">
                   {formatMoney(data.summary.avg_cost_fifo_base, baseCurrency)}
@@ -170,7 +188,7 @@ export function AssetDetailDrawer({
               </div>
               <div className="rounded-2xl bg-light-surface-container-low p-3.5 dark:bg-dark-surface-container">
                 <p className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Retorno activo
+                  Por precio
                 </p>
                 <p
                   className={`mt-1 font-mono text-mono-md tabular-nums ${deltaTone(data.summary.asset_return_base)}`}
@@ -180,7 +198,7 @@ export function AssetDetailDrawer({
               </div>
               <div className="rounded-2xl bg-light-surface-container-low p-3.5 dark:bg-dark-surface-container">
                 <p className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Efecto divisa (FX)
+                  Efecto divisa
                 </p>
                 <p
                   className={`mt-1 font-mono text-mono-md tabular-nums ${deltaTone(data.summary.fx_impact_base)}`}
@@ -193,16 +211,16 @@ export function AssetDetailDrawer({
             {/* Brokers */}
             <div>
               <h3 className="mb-2.5 font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Reparto por bróker
+                Por bróker
               </h3>
               <div className="flex flex-wrap gap-2">
                 {Object.entries(data.summary.brokers).map(([brk, qty]) => (
                   <span
                     key={brk}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-light-surface-container-low px-3 py-1 font-mono text-mono-sm text-light-on-surface dark:bg-dark-surface-container dark:text-dark-on-surface"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-light-surface-container-low px-3 py-1 text-body-sm text-light-on-surface dark:bg-dark-surface-container dark:text-dark-on-surface"
                   >
-                    <span>{brokerShort(brk)}:</span>
-                    <span className="tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    <span>{brokerLabel(brk)}:</span>
+                    <span className="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
                       {formatNumber(qty, 6)}
                     </span>
                   </span>
@@ -213,7 +231,7 @@ export function AssetDetailDrawer({
             {/* Open FIFO Lots */}
             <div>
               <h3 className="mb-2.5 font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Lotes abiertos FIFO ({data.open_lots.length})
+                Compras abiertas ({data.open_lots.length})
               </h3>
               <div className="overflow-hidden rounded-2xl bg-light-surface-container-low dark:bg-dark-surface-container">
                 <table className="w-full text-left text-body-sm">
@@ -221,7 +239,7 @@ export function AssetDetailDrawer({
                     <tr>
                       <th className="px-3.5 py-2.5">Fecha</th>
                       <th className="px-3.5 py-2.5">Bróker</th>
-                      <th className="px-3.5 py-2.5 text-right">Cant.</th>
+                      <th className="px-3.5 py-2.5 text-right">Cantidad</th>
                       <th className="px-3.5 py-2.5 text-right">Coste</th>
                     </tr>
                   </thead>
@@ -232,7 +250,9 @@ export function AssetDetailDrawer({
                           {formatShortDate(lot.acquired_at)}
                         </td>
                         <td className="px-3.5 py-2.5">
-                          <span className="broker-badge">{brokerShort(lot.broker)}</span>
+                          <span className="broker-badge" title={brokerLabel(lot.broker)}>
+                            {brokerShort(lot.broker)}
+                          </span>
                         </td>
                         <td className="px-3.5 py-2.5 text-right font-mono text-mono-sm tabular-nums text-light-on-surface dark:text-dark-on-surface">
                           {formatNumber(lot.quantity, 6)}
@@ -250,7 +270,7 @@ export function AssetDetailDrawer({
             {/* Transaction History */}
             <div>
               <h3 className="mb-2.5 font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Últimos movimientos ({data.transactions.length})
+                Movimientos ({data.transactions.length})
               </h3>
               <div className="divide-y divide-light-outline-variant overflow-hidden rounded-2xl bg-light-surface-container-low dark:divide-dark-outline-variant dark:bg-dark-surface-container">
                 {data.transactions.slice(0, 12).map((tx) => (
@@ -260,8 +280,10 @@ export function AssetDetailDrawer({
                   >
                     <div>
                       <p className="flex items-center gap-2 font-medium text-light-on-surface dark:text-dark-on-surface">
-                        <span>{tx.tx_type}</span>
-                        <span className="broker-badge">{brokerShort(tx.broker)}</span>
+                        <span>{txTypeLabel(tx.tx_type)}</span>
+                        <span className="broker-badge" title={brokerLabel(tx.broker)}>
+                          {brokerShort(tx.broker)}
+                        </span>
                       </p>
                       <p className="mt-0.5 font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                         {formatShortDate(tx.executed_at)}

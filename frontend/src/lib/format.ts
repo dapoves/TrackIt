@@ -16,6 +16,41 @@ export const CLASS_LABELS: Record<string, string> = {
   OTHER: "Otros",
 };
 
+const ASSET_CLASS_SINGULAR: Record<string, string> = {
+  ETF: "ETF",
+  STOCK: "Acción",
+  CRYPTO: "Cripto",
+  BOND: "Bono",
+  COMMODITY: "Materia prima",
+  CASH: "Efectivo",
+  OTHER: "Otro",
+};
+
+export function assetClassSingleLabel(cls: string): string {
+  return ASSET_CLASS_SINGULAR[cls] ?? cls;
+}
+
+const TX_TYPE_LABELS: Record<string, string> = {
+  BUY: "Compra",
+  SELL: "Venta",
+  DIVIDEND: "Dividendo",
+  INTEREST: "Intereses",
+  DEPOSIT: "Depósito",
+  WITHDRAWAL: "Retirada",
+  FEE: "Comisión",
+  TAX: "Impuesto",
+  FX_CONVERSION: "Cambio de divisa",
+  STAKING_REWARD: "Recompensa staking",
+  TRANSFER_IN: "Traspaso entrada",
+  TRANSFER_OUT: "Traspaso salida",
+  SPLIT: "Split",
+  CORPORATE_ACTION: "Acción corporativa",
+};
+
+export function txTypeLabel(txType: string): string {
+  return TX_TYPE_LABELS[txType] ?? txType;
+}
+
 /** Pure neutral grayscale ramp (dark default). Use getChartTheme(theme).grayscaleRamp for theme-aware charts. */
 export const CHART_COLORS = [
   "#E2E2E2",
@@ -98,8 +133,8 @@ export function formatPct(value: string | number | null | undefined, signed = tr
 
 export function formatShortDate(iso: string): string {
   if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? parseIsoDate(iso) : new Date(iso);
+  if (!d || Number.isNaN(d.getTime())) return iso.slice(0, 10);
   return new Intl.DateTimeFormat("es-ES", {
     day: "2-digit",
     month: "short",
