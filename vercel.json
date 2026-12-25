@@ -53,6 +53,13 @@
       "entrypoint": "app.main:app"
     }
   },
+  "schedules": {
+    "broker-sync": {
+      "root": "backend",
+      "runtime": "python",
+      "entrypoint": "app.schedules"
+    }
+  },
   "rewrites": [
     { "source": "/api/(.*)", "destination": { "service": "backend" } },
     { "source": "/(.*)", "destination": { "service": "frontend" } }

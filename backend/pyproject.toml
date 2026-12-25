@@ -16,6 +16,7 @@ dependencies = [
     "pdfplumber>=0.11.4",
     "cryptography>=44.0.0",
     "httpx>=0.28.0",
+    "vercel-schedules>=0.1.6",
 ]
 
 [project.optional-dependencies]

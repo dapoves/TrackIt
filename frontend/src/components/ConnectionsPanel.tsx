@@ -218,6 +218,10 @@ export function ConnectionsPanel({ onOpenImport }: ConnectionsPanelProps) {
                     ? ` · ${dueCount} ${dueCount === 1 ? "pendiente de actualizar" : "pendientes de actualizar"}`
                     : " · todas al día")}
           </p>
+          <p className="mt-0.5 text-[12px] text-light-on-surface-variant/80 dark:text-dark-on-surface-variant/80">
+            Las cuentas con API y frecuencia programada se sincronizan solas entre las 06:00 y las
+            07:00 (hora de Madrid).
+          </p>
         </div>
 
         <button
