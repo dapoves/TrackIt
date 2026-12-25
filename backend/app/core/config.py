@@ -1,5 +1,7 @@
 from functools import lru_cache
+from typing import Any
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,6 +26,21 @@ class Settings(BaseSettings):
     beta_invite_required: bool = True
     admin_emails: str = ""
     cors_origins: str = "http://localhost:5173"
+
+    @field_validator(
+        "supabase_url",
+        "supabase_publishable_key",
+        "database_url",
+        "database_url_sync",
+        "secret_key",
+        "byok_encryption_key",
+        "admin_emails",
+        "cors_origins",
+        mode="before",
+    )
+    @classmethod
+    def _strip_whitespace(cls, v: Any) -> Any:
+        return v.strip() if isinstance(v, str) else v
 
     @property
     def cors_origins_list(self) -> list[str]:
