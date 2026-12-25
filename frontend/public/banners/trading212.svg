@@ -1,0 +1,27 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 96" role="img" aria-label="Trading 212">
+  <defs>
+    <linearGradient id="t212-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E2028" />
+      <stop offset="58%" stop-color="#193342" />
+      <stop offset="100%" stop-color="#0A4F6E" />
+    </linearGradient>
+    <radialGradient id="t212-glow" cx="88%" cy="22%" r="58%">
+      <stop offset="0%" stop-color="#00BAFC" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#00BAFC" stop-opacity="0" />
+    </radialGradient>
+    <clipPath id="t212-clip">
+      <rect x="0" y="0" width="90" height="90" rx="18" />
+    </clipPath>
+  </defs>
+  <rect width="320" height="96" fill="url(#t212-bg)" />
+  <rect width="320" height="96" fill="url(#t212-glow)" />
+  <rect x="0" y="92" width="320" height="4" fill="#00BAFC" />
+  <svg x="48" y="22" width="48" height="48" viewBox="0 0 90 90">
+    <g clip-path="url(#t212-clip)">
+      <path fill="#2E303B" d="M0 0h90v90H0z" />
+      <path fill="#00BAFC" fill-rule="nonzero" d="M52.182 18H37.82c-1.45 0-2.336.553-2.888 2.025l-.067.188-21.538 47.912c-.77 1.798-.174 2.812 1.734 2.872l.183.003h12.654c1.446 0 2.332-.553 2.854-1.95l.066-.187.032-.084 14.153-31.46 14.146 31.46.032.083c.492 1.474 1.335 2.086 2.733 2.135L62.1 71h12.655c1.988 0 2.667-.959 1.991-2.696l-.067-.165-21.548-47.926-.032-.083c-.489-1.465-1.337-2.078-2.732-2.127L52.182 18Z" />
+    </g>
+  </svg>
+  <text x="111" y="55" fill="#FFFFFF" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="24.5" font-weight="800" letter-spacing="-0.02em">TRADING</text>
+  <text x="230" y="55" fill="#00BAFC" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="24.5" font-weight="800" letter-spacing="-0.02em">212</text>
+</svg>

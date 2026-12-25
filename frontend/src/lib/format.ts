@@ -1,9 +1,65 @@
-export const BROKER_META: Record<string, { label: string; short: string }> = {
-  trade_republic: { label: "Trade Republic", short: "TR" },
-  trading212: { label: "Trading 212", short: "T212" },
-  revolut_x: { label: "Revolut X", short: "RevX" },
-  revolut: { label: "Revolut", short: "Rev" },
-  interactive_brokers: { label: "Interactive Brokers", short: "IBKR" },
+export interface BrokerMeta {
+  label: string;
+  short: string;
+  brandColor: string;
+  chartColorDark: string;
+  chartColorLight: string;
+  bannerUrl: string;
+  logoUrl: string;
+  bannerBg: string;
+}
+
+export const BROKER_META: Record<string, BrokerMeta> = {
+  trade_republic: {
+    label: "Trade Republic",
+    short: "TR",
+    brandColor: "#FFFFFF",
+    chartColorDark: "#F4F4F5",
+    chartColorLight: "#18181B",
+    bannerUrl: "/banners/trade_republic.svg",
+    logoUrl: "/logos/trade_republic.svg",
+    bannerBg: "linear-gradient(135deg, #09090B 0%, #141416 60%, #222226 100%)",
+  },
+  trading212: {
+    label: "Trading 212",
+    short: "T212",
+    brandColor: "#00BAFC",
+    chartColorDark: "#22BDF0",
+    chartColorLight: "#0086B8",
+    bannerUrl: "/banners/trading212.svg",
+    logoUrl: "/logos/trading212.svg",
+    bannerBg: "linear-gradient(135deg, #1E2028 0%, #193342 58%, #0A4F6E 100%)",
+  },
+  revolut_x: {
+    label: "Revolut X",
+    short: "RevX",
+    brandColor: "#F5A623",
+    chartColorDark: "#F5A623",
+    chartColorLight: "#D97706",
+    bannerUrl: "/banners/revolut_x.svg",
+    logoUrl: "/logos/revolut_x.svg",
+    bannerBg: "linear-gradient(135deg, #F5A623 0%, #FBE3B5 28%, #FFFFFF 52%, #B9DEFF 76%, #3B9EFF 100%)",
+  },
+  revolut: {
+    label: "Revolut",
+    short: "Rev",
+    brandColor: "#494FDF",
+    chartColorDark: "#6C72F6",
+    chartColorLight: "#3F45D1",
+    bannerUrl: "/banners/revolut.svg",
+    logoUrl: "/logos/revolut.svg",
+    bannerBg: "linear-gradient(135deg, #0E1026 0%, #191E5A 60%, #2D33A8 100%)",
+  },
+  interactive_brokers: {
+    label: "Interactive Brokers",
+    short: "IBKR",
+    brandColor: "#D81222",
+    chartColorDark: "#EF4452",
+    chartColorLight: "#C81020",
+    bannerUrl: "/banners/interactive_brokers.svg",
+    logoUrl: "/logos/interactive_brokers.svg",
+    bannerBg: "linear-gradient(135deg, #14090B 0%, #290B10 60%, #4A0E16 100%)",
+  },
 };
 
 export const CLASS_LABELS: Record<string, string> = {
@@ -62,22 +118,6 @@ export const CHART_COLORS = [
   "#353535",
 ];
 
-const BROKER_GRAY_DARK: Record<string, string> = {
-  trade_republic: "#E2E2E2",
-  interactive_brokers: "#ABABAB",
-  trading212: "#919191",
-  revolut_x: "#777777",
-  revolut: "#5E5E5E",
-};
-
-const BROKER_GRAY_LIGHT: Record<string, string> = {
-  trade_republic: "#1B1B1B",
-  interactive_brokers: "#474747",
-  trading212: "#5E5E5E",
-  revolut_x: "#777777",
-  revolut: "#919191",
-};
-
 export function brokerLabel(id: string): string {
   return BROKER_META[id]?.label ?? id;
 }
@@ -86,9 +126,28 @@ export function brokerShort(id: string): string {
   return BROKER_META[id]?.short ?? id.toUpperCase();
 }
 
+export function brokerBannerUrl(id: string): string | null {
+  return BROKER_META[id]?.bannerUrl ?? null;
+}
+
+export function brokerLogoUrl(id: string): string | null {
+  return BROKER_META[id]?.logoUrl ?? null;
+}
+
+export function brokerBannerBg(id: string): string {
+  return BROKER_META[id]?.bannerBg ?? "linear-gradient(135deg, #161618 0%, #242428 100%)";
+}
+
+export function brokerBrandColor(id: string): string {
+  return BROKER_META[id]?.brandColor ?? "#777777";
+}
+
 export function brokerColor(id: string, theme: "dark" | "light" = "dark"): string {
-  const map = theme === "dark" ? BROKER_GRAY_DARK : BROKER_GRAY_LIGHT;
-  return map[id] ?? (theme === "dark" ? "#919191" : "#777777");
+  const meta = BROKER_META[id];
+  if (meta) {
+    return theme === "dark" ? meta.chartColorDark : meta.chartColorLight;
+  }
+  return theme === "dark" ? "#919191" : "#777777";
 }
 
 export function formatMoney(

@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, X } from "lucide-react";
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { BrokerBadge, BrokerColorDot } from "./BrokerBrand";
 import { ChartTooltip, type ChartTooltipEntry } from "./ChartTooltip";
 import { api } from "../lib/api";
 import { getChartTheme, type ThemeMode } from "../lib/chartTheme";
 import {
   assetClassSingleLabel,
   brokerLabel,
-  brokerShort,
   deltaTone,
   formatChartTooltipDate,
   formatMoney,
@@ -219,6 +219,7 @@ export function AssetDetailDrawer({
                     key={brk}
                     className="inline-flex items-center gap-1.5 rounded-full bg-light-surface-container-low px-3 py-1 text-body-sm text-light-on-surface dark:bg-dark-surface-container dark:text-dark-on-surface"
                   >
+                    <BrokerColorDot broker={brk} theme={theme} className="h-2 w-2" />
                     <span>{brokerLabel(brk)}:</span>
                     <span className="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
                       {formatNumber(qty, 6)}
@@ -250,9 +251,7 @@ export function AssetDetailDrawer({
                           {formatShortDate(lot.acquired_at)}
                         </td>
                         <td className="px-3.5 py-2.5">
-                          <span className="broker-badge" title={brokerLabel(lot.broker)}>
-                            {brokerShort(lot.broker)}
-                          </span>
+                          <BrokerBadge broker={lot.broker} theme={theme} />
                         </td>
                         <td className="px-3.5 py-2.5 text-right font-mono text-mono-sm tabular-nums text-light-on-surface dark:text-dark-on-surface">
                           {formatNumber(lot.quantity, 6)}
@@ -281,9 +280,7 @@ export function AssetDetailDrawer({
                     <div>
                       <p className="flex items-center gap-2 font-medium text-light-on-surface dark:text-dark-on-surface">
                         <span>{txTypeLabel(tx.tx_type)}</span>
-                        <span className="broker-badge" title={brokerLabel(tx.broker)}>
-                          {brokerShort(tx.broker)}
-                        </span>
+                        <BrokerBadge broker={tx.broker} theme={theme} />
                       </p>
                       <p className="mt-0.5 font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                         {formatShortDate(tx.executed_at)}

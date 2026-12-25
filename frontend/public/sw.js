@@ -1,7 +1,7 @@
 // Security-first service worker for TrackIt.
 // Caches ONLY the static application shell — never /api/*, Supabase, or authenticated data.
 
-const CACHE_NAME = "trackit-shell-v1";
+const CACHE_NAME = "trackit-shell-v4";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
@@ -9,6 +9,16 @@ const SHELL_ASSETS = [
   "/icons/icon.svg",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
+  "/banners/trade_republic.svg",
+  "/banners/trading212.svg",
+  "/banners/revolut.svg",
+  "/banners/revolut_x.svg",
+  "/banners/interactive_brokers.svg",
+  "/logos/trade_republic.svg",
+  "/logos/trading212.svg",
+  "/logos/revolut.svg",
+  "/logos/revolut_x.svg",
+  "/logos/interactive_brokers.svg",
 ];
 
 self.addEventListener("install", (event) => {
@@ -90,9 +100,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Icons and manifest: stale-while-revalidate.
+  // Icons, banners, logos and manifest: stale-while-revalidate.
   if (
     url.pathname.startsWith("/icons/") ||
+    url.pathname.startsWith("/banners/") ||
+    url.pathname.startsWith("/logos/") ||
     url.pathname === "/manifest.webmanifest"
   ) {
     event.respondWith(

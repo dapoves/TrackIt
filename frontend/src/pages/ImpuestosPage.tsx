@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
+import { BrokerBadge, BrokerLogoTile } from "../components/BrokerBrand";
 import { DotMatrixIcon } from "../components/DotMatrixIcon";
 import { SortableTh, type SortDir } from "../components/SortableTh";
 import { api } from "../lib/api";
+import type { ThemeMode } from "../lib/chartTheme";
 import {
   brokerLabel,
-  brokerShort,
   deltaTone,
   formatMoney,
   formatNumber,
@@ -27,9 +28,10 @@ type DivSortKey = "broker" | "dividends" | "interest" | "taxes" | "fees";
 
 interface ImpuestosPageProps {
   baseCurrency: string;
+  theme?: ThemeMode;
 }
 
-export function ImpuestosPage({ baseCurrency }: ImpuestosPageProps) {
+export function ImpuestosPage({ baseCurrency, theme = "dark" }: ImpuestosPageProps) {
   const [year, setYear] = useState<string>("2026");
   const [tab, setTab] = useState<"resumen" | "ventas" | "dividendos">("resumen");
 
@@ -334,9 +336,7 @@ export function ImpuestosPage({ baseCurrency }: ImpuestosPageProps) {
                     </p>
                   </td>
                   <td className="px-3 py-3">
-                    <span className="broker-badge" title={brokerLabel(s.broker)}>
-                      {brokerShort(s.broker)}
-                    </span>
+                    <BrokerBadge broker={s.broker} theme={theme} />
                   </td>
                   <td className="px-3 py-3 font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
                     {formatShortDate(s.acquired_at)}
@@ -398,7 +398,10 @@ export function ImpuestosPage({ baseCurrency }: ImpuestosPageProps) {
                     className="transition-colors duration-state-change hover:bg-light-surface-container-low/70 dark:hover:bg-dark-surface-container-high/50"
                   >
                     <td className="px-5 py-3.5 text-body-md text-light-on-surface dark:text-dark-on-surface">
-                      {brokerLabel(vals.broker)}
+                      <div className="flex items-center gap-2.5">
+                        <BrokerLogoTile broker={vals.broker} size="sm" />
+                        <span>{brokerLabel(vals.broker)}</span>
+                      </div>
                     </td>
                     <td className="px-3 py-3.5 text-right text-body-md tabular-nums text-light-gain dark:text-dark-gain">
                       {formatMoney(vals.dividends, baseCurrency)}

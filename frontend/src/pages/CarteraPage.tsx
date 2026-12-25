@@ -13,6 +13,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { BrokerBadge } from "../components/BrokerBrand";
 import { ChartTooltip, type ChartTooltipEntry } from "../components/ChartTooltip";
 import { DotMatrixIcon } from "../components/DotMatrixIcon";
 import { PortfolioEvolutionChart } from "../components/PortfolioEvolutionChart";
@@ -21,8 +22,8 @@ import { api } from "../lib/api";
 import { getChartTheme, type ThemeMode } from "../lib/chartTheme";
 import {
   CLASS_LABELS,
+  brokerColor,
   brokerLabel,
-  brokerShort,
   deltaTone,
   formatChartAxisDate,
   formatMoney,
@@ -399,9 +400,7 @@ export function CarteraPage({
                               {[p.ticker, p.isin].filter(Boolean).join(" · ")}
                             </span>
                             {Object.keys(p.brokers).map((b) => (
-                              <span key={b} className="broker-badge" title={brokerLabel(b)}>
-                                {brokerShort(b)}
-                              </span>
+                              <BrokerBadge key={b} broker={b} theme={theme} />
                             ))}
                           </div>
                         </div>
@@ -543,11 +542,12 @@ export function CarteraPage({
             </article>
           </div>
 
-          {/* Grayscale Diversification Donuts */}
+          {/* Diversification Donuts (Corporate colors for brokers) */}
           <div className="grid gap-4 lg:grid-cols-3">
             {[
               {
                 title: "Por clase de activo",
+                useBrokerColors: false,
                 data: (divQ.data?.by_asset_class ?? []).map((x) => ({
                   ...x,
                   label: CLASS_LABELS[x.key] ?? x.key,
@@ -555,6 +555,7 @@ export function CarteraPage({
               },
               {
                 title: "Por bróker",
+                useBrokerColors: true,
                 data: (divQ.data?.by_broker ?? []).map((x) => ({
                   ...x,
                   label: brokerLabel(x.key),
@@ -562,78 +563,85 @@ export function CarteraPage({
               },
               {
                 title: "Por divisa",
+                useBrokerColors: false,
                 data: (divQ.data?.by_currency ?? []).map((x) => ({ ...x, label: x.key })),
               },
-            ].map((card) => (
-              <div key={card.title} className="surface-card p-6">
-                <h3 className="mb-3 font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
-                  {card.title}
-                </h3>
-                {card.data.length === 0 && !divQ.isLoading ? (
-                  <p className="py-12 text-center text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    Sin datos.
-                  </p>
-                ) : (
-                  <>
-                    <div className="h-44">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie
-                            data={card.data.map((d) => ({ name: d.label, value: Number(d.value) }))}
-                            dataKey="value"
-                            nameKey="name"
-                            innerRadius={48}
-                            outerRadius={72}
-                            paddingAngle={1}
-                            stroke={chart.donutDivider}
-                            strokeWidth={1.5}
-                          >
-                            {card.data.map((_, idx) => (
-                              <Cell
-                                key={idx}
-                                fill={chart.grayscaleRamp[idx % chart.grayscaleRamp.length]}
-                              />
-                            ))}
-                          </Pie>
-                          <Tooltip
-                            content={(props) => (
-                              <ChartTooltip
-                                active={props.active}
-                                payload={
-                                  props.payload as ReadonlyArray<ChartTooltipEntry> | undefined
-                                }
-                                formatValue={(v) => formatMoney(v, baseCurrency)}
-                                formatName={(_k, entry) => String(entry.name ?? "")}
-                                markerStyleForKey={() => "dot"}
-                              />
-                            )}
-                          />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    </div>
-                    <div className="mt-3 space-y-2 text-body-sm">
-                      {card.data.map((d, idx) => (
-                        <div key={d.key} className="flex items-center justify-between">
-                          <span className="flex items-center gap-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                            <span
-                              className="h-2.5 w-2.5 rounded-full"
-                              style={{
-                                backgroundColor:
-                                  chart.grayscaleRamp[idx % chart.grayscaleRamp.length],
-                              }}
+            ].map((card) => {
+              const colorFor = (key: string, idx: number) =>
+                card.useBrokerColors
+                  ? brokerColor(key, theme)
+                  : chart.grayscaleRamp[idx % chart.grayscaleRamp.length];
+
+              return (
+                <div key={card.title} className="surface-card p-6">
+                  <h3 className="mb-3 font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
+                    {card.title}
+                  </h3>
+                  {card.data.length === 0 && !divQ.isLoading ? (
+                    <p className="py-12 text-center text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      Sin datos.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="h-44">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <PieChart>
+                            <Pie
+                              data={card.data.map((d) => ({
+                                name: d.label,
+                                value: Number(d.value),
+                              }))}
+                              dataKey="value"
+                              nameKey="name"
+                              innerRadius={48}
+                              outerRadius={72}
+                              paddingAngle={card.data.length > 1 ? 1 : 0}
+                              stroke={chart.donutDivider}
+                              strokeWidth={card.data.length > 1 ? 1.5 : 0}
+                            >
+                              {card.data.map((d, idx) => (
+                                <Cell key={d.key} fill={colorFor(d.key, idx)} />
+                              ))}
+                            </Pie>
+                            <Tooltip
+                              content={(props) => (
+                                <ChartTooltip
+                                  active={props.active}
+                                  payload={
+                                    props.payload as ReadonlyArray<ChartTooltipEntry> | undefined
+                                  }
+                                  formatValue={(v) => formatMoney(v, baseCurrency)}
+                                  formatName={(_k, entry) => String(entry.name ?? "")}
+                                  markerStyleForKey={() => "dot"}
+                                />
+                              )}
                             />
-                            {d.label}
-                          </span>
-                          <span className="font-mono text-mono-sm tabular-nums text-light-on-surface dark:text-dark-on-surface">
-                            {formatPct(d.weight_pct, false)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-            ))}
+                          </PieChart>
+                        </ResponsiveContainer>
+                      </div>
+                      <div className="mt-3 space-y-2 text-body-sm">
+                        {card.data.map((d, idx) => (
+                          <div key={d.key} className="flex items-center justify-between">
+                            <span className="flex items-center gap-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                              <span
+                                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                style={{
+                                  backgroundColor: colorFor(d.key, idx),
+                                }}
+                              />
+                              {d.label}
+                            </span>
+                            <span className="font-mono text-mono-sm tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                              {formatPct(d.weight_pct, false)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           {/* Monthly Dividends & Interest */}

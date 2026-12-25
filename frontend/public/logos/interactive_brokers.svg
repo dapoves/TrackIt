@@ -1,0 +1,14 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Interactive Brokers">
+  <defs>
+    <linearGradient id="ib-grad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#960B1A" />
+      <stop offset="100%" stop-color="#D81222" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#270D11" stroke="#D81222" stroke-opacity="0.4" stroke-width="1.5" />
+  <svg x="13" y="10" width="38" height="44" viewBox="-13.1 171.2 9.8 18.2" preserveAspectRatio="xMidYMid meet">
+    <polygon transform="matrix(0.26458333,0,0,0.26458333,-12.820957,171.83885)" style="fill:url(#ib-grad)" points="0.9,64.6 0.9,33.4 29.3,64.6" />
+    <circle style="fill:#D81222" cx="-6.1269836" cy="182.68678" r="2.2489583" />
+    <polygon transform="matrix(0.26458333,0,0,0.26458333,-12.820957,171.83885)" style="fill:#D81222" points="0.9,33.4 0.9,64.6 29.3,0.5" />
+  </svg>
+</svg>

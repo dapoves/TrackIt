@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowRight, CalendarClock, Plus } from "lucide-react";
+import { BrokerBanner } from "../components/BrokerBrand";
 import { DotMatrixIcon } from "../components/DotMatrixIcon";
 import { PortfolioEvolutionChart } from "../components/PortfolioEvolutionChart";
 import { api } from "../lib/api";
@@ -326,7 +327,7 @@ export function InicioPage({
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {accountCards.map((item) => {
               const weight = totalWealthNum > 0 ? (item.total / totalWealthNum) * 100 : 0;
               return (
@@ -334,28 +335,32 @@ export function InicioPage({
                   key={item.key}
                   type="button"
                   onClick={() => onSelectBroker?.(item.key)}
-                  className="group surface-card-interactive flex h-full flex-col justify-between gap-4 p-5 text-left"
+                  className="group surface-card-interactive flex h-full flex-col overflow-hidden text-left"
                 >
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <h3 className="font-label text-label-lg text-light-on-surface dark:text-dark-on-surface">
-                      {brokerLabel(item.key)}
-                    </h3>
-                    <span className="font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                      {formatPct(weight, false)}
-                    </span>
-                  </div>
+                  <BrokerBanner
+                    broker={item.key}
+                    fit="cover"
+                    heightClass="aspect-[320/96]"
+                    overlay={
+                      <span className="inline-flex items-center rounded-full bg-black/55 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-white backdrop-blur-sm">
+                        {formatPct(weight, false)}
+                      </span>
+                    }
+                  />
 
-                  <p className="font-headline text-headline-md tabular-nums text-light-on-surface dark:text-dark-on-surface">
-                    {formatMoney(item.total, baseCurrency)}
-                  </p>
+                  <div className="flex flex-1 flex-col justify-between gap-3 p-4">
+                    <p className="font-headline text-headline-md tabular-nums text-light-on-surface dark:text-dark-on-surface">
+                      {formatMoney(item.total, baseCurrency)}
+                    </p>
 
-                  <div className="flex w-full items-center justify-between gap-2 pt-1">
-                    <span className="text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                      {item.cash > 0
-                        ? `Efectivo: ${formatMoney(item.cash, baseCurrency)}`
-                        : "Sin efectivo"}
-                    </span>
-                    <ArrowRight className="h-4 w-4 shrink-0 text-light-on-surface-variant opacity-50 transition-transform duration-state-change group-hover:translate-x-0.5 group-hover:opacity-100 dark:text-dark-on-surface-variant" />
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="truncate text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        {item.cash > 0
+                          ? `Efectivo: ${formatMoney(item.cash, baseCurrency)}`
+                          : "Sin efectivo"}
+                      </span>
+                      <ArrowRight className="h-4 w-4 shrink-0 text-light-on-surface-variant opacity-50 transition-transform duration-state-change group-hover:translate-x-0.5 group-hover:opacity-100 dark:text-dark-on-surface-variant" />
+                    </div>
                   </div>
                 </button>
               );

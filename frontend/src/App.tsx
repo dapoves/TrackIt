@@ -299,7 +299,9 @@ export default function App() {
           onOpenAsset={setSelectedAssetId}
         />
       )}
-      {activePage === "impuestos" && <ImpuestosPage baseCurrency={prefs.base_currency} />}
+      {activePage === "impuestos" && (
+        <ImpuestosPage baseCurrency={prefs.base_currency} theme={theme} />
+      )}
       {activePage === "copiloto" && <CopilotoPage baseCurrency={prefs.base_currency} />}
       {activePage === "ajustes" && (
         <AjustesPage
@@ -320,6 +322,7 @@ export default function App() {
         open={importOpen}
         focusBroker={importContext.broker}
         recommendedFromDate={importContext.recommendedFromDate}
+        theme={theme}
         onClose={() => {
           setImportOpen(false);
           setImportContext({ broker: null, recommendedFromDate: null });

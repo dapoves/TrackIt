@@ -12,6 +12,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { BrokerColorDot } from "./BrokerBrand";
 import { ChartTooltip, type ChartTooltipEntry } from "./ChartTooltip";
 import { api } from "../lib/api";
 import { getChartTheme, type ThemeMode } from "../lib/chartTheme";
@@ -362,15 +363,22 @@ export function PortfolioEvolutionChart({
         </button>
         {brokers.map((brk) => {
           const active = selectedAccounts.includes(brk);
+          const color = brokerColor(brk, theme);
           return (
             <button
               key={brk}
               type="button"
               aria-pressed={active}
               onClick={() => toggleAccount(brk)}
-              className={active ? "pill-btn-active" : "pill-btn"}
+              style={active ? { borderColor: color, boxShadow: `inset 0 0 0 1px ${color}` } : undefined}
+              className={`inline-flex items-center gap-2 ${
+                active
+                  ? "rounded-full bg-light-surface-container-lowest px-3.5 py-1.5 font-label text-label-md text-light-on-surface transition-colors duration-state-change dark:bg-dark-surface-container-highest dark:text-dark-on-surface"
+                  : "pill-btn"
+              }`}
             >
-              {brokerLabel(brk)}
+              <BrokerColorDot broker={brk} theme={theme} className="h-2.5 w-2.5" />
+              <span>{brokerLabel(brk)}</span>
             </button>
           );
         })}
@@ -587,17 +595,26 @@ export function PortfolioEvolutionChart({
                   />
                 )}
               />
-              {selectedAccounts.map((brk, idx) => (
-                <Line
-                  key={brk}
-                  type="monotone"
-                  dataKey={brk}
-                  stroke={brokerColor(brk, theme)}
-                  strokeWidth={idx === 0 ? 2.2 : 1.7}
-                  strokeDasharray={chart.brokerLineDash[idx % chart.brokerLineDash.length]}
-                  dot={false}
-                />
-              ))}
+              {selectedAccounts.map((brk, idx) => {
+                const color = brokerColor(brk, theme);
+                return (
+                  <Line
+                    key={brk}
+                    type="monotone"
+                    dataKey={brk}
+                    stroke={color}
+                    strokeWidth={2.2}
+                    strokeLinecap="round"
+                    strokeDasharray={
+                      selectedAccounts.length > 1
+                        ? chart.brokerLineDash[idx % chart.brokerLineDash.length]
+                        : undefined
+                    }
+                    dot={false}
+                    activeDot={{ r: 4.5, fill: color, stroke: chart.dotStroke, strokeWidth: 2 }}
+                  />
+                );
+              })}
             </LineChart>
           </ResponsiveContainer>
         )}

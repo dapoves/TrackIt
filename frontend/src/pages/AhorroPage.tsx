@@ -10,13 +10,12 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { BrokerBadge } from "../components/BrokerBrand";
 import { ChartTooltip, type ChartTooltipEntry } from "../components/ChartTooltip";
 import { DotMatrixIcon } from "../components/DotMatrixIcon";
 import { api } from "../lib/api";
 import { getChartTheme, type ThemeMode } from "../lib/chartTheme";
 import {
-  brokerLabel,
-  brokerShort,
   deltaTone,
   formatChartAxisDate,
   formatMoney,
@@ -361,9 +360,7 @@ export function AhorroPage({ baseCurrency, theme }: AhorroPageProps) {
                 <span className="hidden w-24 shrink-0 font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant sm:inline-block">
                   {formatShortDate(tx.date)}
                 </span>
-                <span className="broker-badge shrink-0" title={brokerLabel(tx.broker)}>
-                  {brokerShort(tx.broker)}
-                </span>
+                <BrokerBadge broker={tx.broker} theme={theme} className="shrink-0" />
                 <div className="min-w-0">
                   <p className="truncate text-body-md text-light-on-surface dark:text-dark-on-surface">
                     {tx.merchant}
