@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
@@ -10,17 +10,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { ConnectionsPanel } from "../components/ConnectionsPanel";
-import { SortableTh, type SortDir } from "../components/SortableTh";
 import { api, type PreferencesResponse } from "../lib/api";
-import { brokerLabel, formatShortDate } from "../lib/format";
-
-type BatchSortKey =
-  | "created_at"
-  | "broker"
-  | "source_filename"
-  | "inserted_count"
-  | "skipped_count"
-  | "snapshot_count";
 
 interface AjustesPageProps {
   prefs: PreferencesResponse;
@@ -41,19 +31,12 @@ export function AjustesPage({
 }: AjustesPageProps) {
   const qc = useQueryClient();
   const [syncDone, setSyncDone] = useState<string | null>(null);
-  const [sortKey, setSortKey] = useState<BatchSortKey>("created_at");
-  const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteNote, setInviteNote] = useState("");
   const [inviteMaxUses, setInviteMaxUses] = useState(1);
   const [inviteDays, setInviteDays] = useState(30);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [claimDone, setClaimDone] = useState<string | null>(null);
-
-  const importsQ = useQuery({
-    queryKey: ["imports"],
-    queryFn: api.listImports,
-  });
 
   const invitesQ = useQuery({
     queryKey: ["invites"],
@@ -93,36 +76,6 @@ export function AjustesPage({
       setClaimDone("Datos locales vinculados a tu cuenta correctamente.");
       await qc.invalidateQueries();
       if (onClaimedLegacy) await onClaimedLegacy();
-    },
-  });
-
-  function onSort(key: BatchSortKey) {
-    if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    else {
-      setSortKey(key);
-      setSortDir(key === "broker" || key === "source_filename" ? "asc" : "desc");
-    }
-  }
-
-  const sortedBatches = useMemo(() => {
-    const list = importsQ.data ?? [];
-    const mult = sortDir === "asc" ? 1 : -1;
-    return [...list].sort((a, b) => {
-      if (sortKey === "created_at") return a.created_at.localeCompare(b.created_at) * mult;
-      if (sortKey === "broker") {
-        return brokerLabel(a.broker).localeCompare(brokerLabel(b.broker), "es") * mult;
-      }
-      if (sortKey === "source_filename") {
-        return a.source_filename.localeCompare(b.source_filename, "es") * mult;
-      }
-      return (a[sortKey] - b[sortKey]) * mult;
-    });
-  }, [importsQ.data, sortKey, sortDir]);
-
-  const deleteMut = useMutation({
-    mutationFn: (id: string) => api.deleteImport(id),
-    onSuccess: () => {
-      void qc.invalidateQueries();
     },
   });
 
@@ -424,100 +377,11 @@ export function AjustesPage({
                     );
                   })
                 )}
-                {sortedBatches.length === 0 && !importsQ.isLoading && (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-6 py-8 text-center text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
-                  >
-                    Aún no has importado ningún extracto.
-                  </td>
-                </tr>
-              )}
-            </tbody>
+              </tbody>
             </table>
           </div>
         </div>
       )}
-
-      {/* Import History */}
-      <div className="surface-card overflow-hidden">
-        <div className="border-b border-light-outline-variant px-6 py-4 dark:border-dark-outline-variant">
-          <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
-            Extractos importados
-          </h2>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="border-b border-light-outline-variant bg-light-surface-container-low/60 dark:border-dark-outline-variant dark:bg-dark-surface-container-high/40">
-                <SortableTh label="Fecha" sortKey="created_at" activeKey={sortKey} direction={sortDir} onSort={onSort} className="pl-6" />
-                <SortableTh label="Bróker" sortKey="broker" activeKey={sortKey} direction={sortDir} onSort={onSort} />
-                <SortableTh label="Archivo" sortKey="source_filename" activeKey={sortKey} direction={sortDir} onSort={onSort} />
-                <SortableTh label="Nuevos" sortKey="inserted_count" activeKey={sortKey} direction={sortDir} onSort={onSort} align="right" />
-                <SortableTh label="Omitidos" sortKey="skipped_count" activeKey={sortKey} direction={sortDir} onSort={onSort} align="right" />
-                <SortableTh label="Snapshots" sortKey="snapshot_count" activeKey={sortKey} direction={sortDir} onSort={onSort} align="right" />
-                <th className="px-6 py-3 text-right font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Acción
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-              {sortedBatches.map((b) => (
-                <tr
-                  key={b.id}
-                  className="transition-colors duration-state-change hover:bg-light-surface-container-low/70 dark:hover:bg-dark-surface-container-high/50"
-                >
-                  <td className="px-6 py-3 font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    {formatShortDate(b.created_at)}
-                  </td>
-                  <td className="px-3 py-3 text-body-md text-light-on-surface dark:text-dark-on-surface">
-                    {brokerLabel(b.broker)}
-                  </td>
-                  <td className="max-w-[200px] truncate px-3 py-3 font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    {b.source_filename}
-                  </td>
-                  <td className="px-3 py-3 text-right font-mono text-mono-sm tabular-nums text-light-on-surface dark:text-dark-on-surface">
-                    {b.inserted_count}
-                  </td>
-                  <td className="px-3 py-3 text-right font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    {b.skipped_count}
-                  </td>
-                  <td className="px-3 py-3 text-right font-mono text-mono-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    {b.snapshot_count}
-                  </td>
-                  <td className="px-6 py-3 text-right">
-                    <button
-                      type="button"
-                      disabled={deleteMut.isPending}
-                      onClick={() => {
-                        if (window.confirm(`¿Deshacer el lote "${b.source_filename}"?`)) {
-                          deleteMut.mutate(b.id);
-                        }
-                      }}
-                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-body-sm font-medium text-light-on-surface-variant transition-colors duration-state-change hover:bg-light-loss-container hover:text-light-on-loss-container dark:text-dark-on-surface-variant dark:hover:bg-dark-loss-container dark:hover:text-dark-on-loss-container"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Deshacer
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {sortedBatches.length === 0 && !importsQ.isLoading && (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-6 py-8 text-center text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
-                  >
-                    Aún no has importado ningún extracto.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
     </div>
   );
 }
